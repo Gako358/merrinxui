@@ -24,7 +24,7 @@ L.WARNINGS = {
 			key = "arrows",
 			name = "Arrows",
 			kind = "ammo",
-			rested = true,
+			outOfCombat = true,
 			threshold = 200,
 			max = 4000,
 			ammo = L.ARROW,
@@ -34,7 +34,7 @@ L.WARNINGS = {
 			key = "bullets",
 			name = "Bullets",
 			kind = "ammo",
-			rested = true,
+			outOfCombat = true,
 			threshold = 200,
 			max = 4000,
 			ammo = L.BULLET,
@@ -124,9 +124,6 @@ end
 function L.Evaluate(warning, reading, threshold)
 	local evaluator = L.EVALUATORS[warning.kind]
 	if not evaluator then
-		return false, nil
-	end
-	if warning.rested and not reading.resting then
 		return false, nil
 	end
 	if warning.outOfCombat and reading.inCombat then

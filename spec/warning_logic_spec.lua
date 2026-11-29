@@ -82,10 +82,10 @@ describe("WarningLogic", function()
 		assert.are.same({ false, 200 }, { L.Evaluate(A, R, 200) })
 	end)
 
-	it("S5: Evaluate is inactive when not resting", function()
+	it("S5: Evaluate for ammo ignores resting", function()
 		local A = findKey(L.ForClass("HUNTER"), "arrows")
 		R.resting = false
-		assert.are.same({ false, nil }, { L.Evaluate(A, R, 200) })
+		assert.are.same({ true, 120 }, { L.Evaluate(A, R, 200) })
 	end)
 
 	it("S6: a crossbow counts for arrows the same as a bow", function()
@@ -250,10 +250,10 @@ describe("WarningLogic", function()
 		assert.are.same({ true, 0 }, { L.Evaluate(F, reading, 20) })
 	end)
 
-	it("S25: Evaluate for ammo warnings is unaffected by inCombat", function()
+	it("S25: Evaluate for ammo warnings is inactive while in combat", function()
 		local A = findKey(L.ForClass("HUNTER"), "arrows")
 		R.inCombat = true
-		assert.are.same({ true, 120 }, { L.Evaluate(A, R, 200) })
+		assert.are.same({ false, nil }, { L.Evaluate(A, R, 200) })
 	end)
 
 	it("S26: ItemIds collects unique item ids in first-seen order", function()
@@ -292,6 +292,18 @@ describe("WarningLogic", function()
 		local W = findKey(L.ForClass("MAGE"), "conjuredWater")
 		assert.are.equal("Low conjured food: 5", L.Format(F, 5))
 		assert.are.equal("Low conjured water: 0", L.Format(W, 0))
+	end)
+
+	it("S29: Active for HUNTER is empty in combat and returns arrows out of combat", function()
+		R.inCombat = true
+		assert.are.same({}, L.Active(L.ForClass("HUNTER"), R, P))
+
+		R.inCombat = false
+		R.resting = false
+		local active = L.Active(L.ForClass("HUNTER"), R, P)
+		assert.are.equal(1, #active)
+		assert.are.equal("arrows", active[1].warning.key)
+		assert.are.equal(120, active[1].count)
 	end)
 
 	it("S17: Preview returns every enabled entry at its threshold", function()

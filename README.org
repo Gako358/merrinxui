@@ -23,7 +23,7 @@ enabled on its own, and they all share one look and one options window.
 | RangeText      | Range to your target, coloured by spell range                        |
 | SpellHistory   | Recently cast spells as icons or bars                                |
 | UnitFrames     | Player, target, focus, pet and target-of-target frames               |
-| Warnings       | Low arrow and bullet warnings for hunters in rested areas, and low conjured food and water warnings for mages out of combat, with your own limits (Enhance QoL tab) |
+| Warnings       | Low arrow and bullet warnings for hunters and low conjured food and water warnings for mages out of combat, with your own limits, and a Summon Hawk timer for hunters (Enhance QoL tab) |
 | XPBar          | Experience bar with rested and completed-quest XP, and time to level on hover |
 
 Shared parts: global font and bar texture (via LibSharedMedia-3.0), frame mover

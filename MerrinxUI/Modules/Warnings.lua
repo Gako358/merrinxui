@@ -55,7 +55,6 @@ end
 
 function Warnings:OnEnable()
 	self:RegisterEvent("PLAYER_ENTERING_WORLD", "Update")
-	self:RegisterEvent("PLAYER_UPDATE_RESTING", "Update")
 	self:RegisterEvent("BAG_UPDATE_DELAYED", "Update")
 	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "Update")
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombat")
@@ -124,7 +123,6 @@ function Warnings:Read()
 	end
 
 	return {
-		resting = IsResting() == true,
 		inCombat = self.inCombat == true,
 		weaponClass = weaponClass,
 		weaponSubclass = weaponSubclass,
@@ -207,7 +205,7 @@ function Warnings:GetTabOptions()
 			type = "toggle",
 			name = "Enabled",
 			order = 1,
-			desc = "Shows low ammo warnings in rested areas and low conjured food and water out of combat",
+			desc = "Shows low ammo and low conjured food and water warnings out of combat",
 			get = get("enabled"),
 			set = set("enabled"),
 		},
@@ -281,6 +279,13 @@ function Warnings:GetTabOptions()
 		}
 	end
 
+	local hawk = ns.addon:GetModule("HawkTimer", true)
+	local section = hawk and hawk:GetSectionOptions()
+	if section then
+		section.order = 100
+		args.summonHawk = section
+	end
+
 	return { type = "group", name = "Warnings", args = args }
 end
 
@@ -291,7 +296,6 @@ function Warnings:GetDebugChecks()
 			run = function()
 				local missing = {}
 				for name, fn in pairs({
-					IsResting = IsResting,
 					GetInventoryItemID = GetInventoryItemID,
 					GetInventoryItemCount = GetInventoryItemCount,
 					["C_Item.GetItemInfoInstant"] = C_Item and C_Item.GetItemInfoInstant,
@@ -317,7 +321,6 @@ function Warnings:GetDebugChecks()
 				local reading = self:Read()
 				return "INFO",
 					self.class,
-					reading.resting,
 					reading.inCombat,
 					reading.weaponClass,
 					reading.weaponSubclass,
