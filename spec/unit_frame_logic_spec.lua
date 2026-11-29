@@ -29,9 +29,48 @@ describe("UnitFrameLogic", function()
 		assert.is_false(L.ShowDruidMana(true, "DRUID", nil, 0))
 	end)
 
-	it("EventUnits fans target events out to the target of target", function()
+	it("EventUnits fans target and focus events out to target frames", function()
 		assert.are.same({ "target", "targettarget" }, L.EventUnits("target"))
-		assert.are.same({ "focus" }, L.EventUnits("focus"))
+		assert.are.same({ "focus", "focustarget" }, L.EventUnits("focus"))
+		assert.are.same({ "pet" }, L.EventUnits("pet"))
+	end)
+
+	it("UNITS order and labels include focus target", function()
+		assert.are.same({ "player", "target", "targettarget", "focus", "focustarget", "pet" }, L.UNITS)
+		for _, unit in ipairs(L.UNITS) do
+			assert.is_true(type(L.LABELS[unit]) == "string" and #L.LABELS[unit] > 0)
+		end
+	end)
+
+	it("POLLED only contains targettarget and focustarget", function()
+		assert.is_true(L.POLLED.targettarget)
+		assert.is_true(L.POLLED.focustarget)
+		for unit in pairs(L.POLLED) do
+			assert.is_true(unit == "targettarget" or unit == "focustarget")
+		end
+	end)
+
+	it("BUFF_UNITS includes only target units", function()
+		assert.is_true(L.BUFF_UNITS.target)
+		assert.is_true(L.BUFF_UNITS.targettarget)
+		assert.is_true(L.BUFF_UNITS.focus)
+		assert.is_true(L.BUFF_UNITS.focustarget)
+		assert.is_nil(L.BUFF_UNITS.player)
+		assert.is_nil(L.BUFF_UNITS.pet)
+	end)
+
+	it("BuffFilter chooses helpful filter variants", function()
+		assert.are.equal("HELPFUL|PLAYER", L.BuffFilter(true))
+		assert.are.equal("HELPFUL", L.BuffFilter(false))
+	end)
+
+	it("BuffPoint maps anchors and falls back to TOPLEFT", function()
+		assert.are.same({ "BOTTOMLEFT", "TOPLEFT", 0, 2 }, { L.BuffPoint("TOPLEFT", 2) })
+		assert.are.same({ "BOTTOMRIGHT", "TOPRIGHT", 0, 2 }, { L.BuffPoint("TOPRIGHT", 2) })
+		assert.are.same({ "TOPLEFT", "BOTTOMLEFT", 0, -2 }, { L.BuffPoint("BOTTOMLEFT", 2) })
+		assert.are.same({ "TOPRIGHT", "BOTTOMRIGHT", 0, -2 }, { L.BuffPoint("BOTTOMRIGHT", 2) })
+		assert.are.same({ "BOTTOMLEFT", "TOPLEFT", 0, 2 }, { L.BuffPoint("unknown", 2) })
+		assert.are.same({ "BOTTOMLEFT", "TOPLEFT", 0, 2 }, { L.BuffPoint(nil, 2) })
 	end)
 
 	it("Watched is every unit but the player", function()

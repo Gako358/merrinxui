@@ -14,17 +14,33 @@ local PVP_BADGES = {
 	Alliance = { "PvP", 0.25, 0.55, 1 },
 	FFA = { "FFA", 1, 0.6, 0 },
 }
+local BUFF_GROUP = "buffs"
+local BUFF_SPACING = 2
+local BUFF_COUNT_SIZE = 10
+
+local initializedBuffButtons = setmetatable({}, { __mode = "k" })
+local buffTimerTexts = setmetatable({}, { __mode = "k" })
+local buffButtonUnits = setmetatable({}, { __mode = "k" })
 
 local UnitFrames = ns.addon:NewModule("UnitFrames", "AceEvent-3.0")
 
-local function unitDefaults(width, height, powerHeight, x, y)
+local function unitDefaults(enabled, width, height, powerHeight, x, y)
 	return {
-		enabled = true,
+		enabled = enabled,
 		width = width,
 		height = height,
 		powerHeight = powerHeight,
 		position = { point = "CENTER", x = x, y = y },
 	}
+end
+
+local function withBuffs(u, shown, size, max)
+	u.buffs = shown
+	u.buffsMineOnly = false
+	u.buffAnchor = "TOPLEFT"
+	u.buffSize = size
+	u.buffMax = max
+	return u
 end
 
 local defaults = {
@@ -45,11 +61,12 @@ local defaults = {
 		spellCost = true,
 		pvpFlag = true,
 		units = {
-			player = unitDefaults(220, 44, 8, -280, -180),
-			target = unitDefaults(220, 44, 8, 280, -180),
-			targettarget = unitDefaults(120, 24, 0, 450, -210),
-			focus = unitDefaults(180, 34, 6, -280, -60),
-			pet = unitDefaults(120, 24, 4, -420, -210),
+			player = unitDefaults(true, 220, 44, 8, -280, -180),
+			target = withBuffs(unitDefaults(true, 220, 44, 8, 280, -180), true, 22, 8),
+			targettarget = withBuffs(unitDefaults(true, 120, 24, 0, 450, -210), false, 16, 4),
+			focus = withBuffs(unitDefaults(true, 180, 34, 6, -280, -60), false, 20, 6),
+			focustarget = withBuffs(unitDefaults(false, 120, 24, 0, -130, -85), false, 16, 4),
+			pet = unitDefaults(true, 120, 24, 4, -420, -210),
 		},
 	},
 }
@@ -66,6 +83,8 @@ function UnitFrames:OnInitialize()
 	self.castCost = 0
 	self.updates = 0
 	self.tooltips = 0
+	self.buffResizePending = false
+	self.buffContainerError = nil
 	local _, class = UnitClass("player")
 	self.class = class
 end
@@ -92,6 +111,7 @@ function UnitFrames:OnEnable()
 	end
 	self:RegisterEvent("UNIT_HEAL_PREDICTION", "OnPredictionEvent")
 	self:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED", "OnPredictionEvent")
+	self:RegisterEvent("UNIT_AURA", "OnUnitAura")
 	self:RegisterEvent("UNIT_SPELLCAST_START", "OnCastStart")
 	for _, event in ipairs({
 		"UNIT_SPELLCAST_STOP",
@@ -110,6 +130,7 @@ function UnitFrames:OnEnable()
 	self.poller = C_Timer.NewTicker(0.2, function()
 		for unit in pairs(L.POLLED) do
 			self:UpdateUnit(unit)
+			self:UpdateBuffs(unit)
 		end
 	end)
 end
@@ -164,6 +185,116 @@ local function newText(parent, justify)
 	fs:SetWordWrap(false)
 	fs:SetShadowOffset(1, -1)
 	return fs
+end
+
+local function InitializeBuffButton(button, unit)
+	if initializedBuffButtons[button] then
+		return
+	end
+
+	buffButtonUnits[button] = unit
+	if C_Secrets.ShouldAurasBeSecret() then
+		UnitFrames.buffResizePending = true
+		ns.Combat:Run("UnitFrames:buffSize", function()
+			UnitFrames:ApplyPendingBuffResize()
+		end)
+	else
+		button:SetSize(UnitFrames.db.profile.units[unit].buffSize, UnitFrames.db.profile.units[unit].buffSize)
+	end
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	button:SetIcon(icon)
+
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(button)
+	button:SetDurationCooldown(cooldown)
+
+	local timer = cooldown:GetCountdownFontString()
+	if timer then
+		buffTimerTexts[button] = timer
+		if C_Secrets.ShouldAurasBeSecret() then
+			UnitFrames.buffResizePending = true
+			ns.Combat:Run("UnitFrames:buffSize", function()
+				UnitFrames:ApplyPendingBuffResize()
+			end)
+		else
+			local p = UnitFrames.db.profile
+			ns.Media:SetFont(timer, p.font, math.max(8, p.fontSize - 2), "OUTLINE")
+		end
+	end
+
+	local countOverlay = CreateFrame("Frame", nil, button)
+	countOverlay:SetAllPoints(button)
+	countOverlay:SetFrameLevel(cooldown:GetFrameLevel() + 1)
+
+	local count = countOverlay:CreateFontString(nil, "OVERLAY")
+	count:SetPoint("BOTTOMRIGHT", button)
+	initializedBuffButtons[button] = count
+	if C_Secrets.ShouldAurasBeSecret() then
+		UnitFrames.buffResizePending = true
+		ns.Combat:Run("UnitFrames:buffSize", function()
+			UnitFrames:ApplyPendingBuffResize()
+		end)
+	else
+		local p = UnitFrames.db.profile
+		ns.Media:SetFont(count, p.font, BUFF_COUNT_SIZE, "OUTLINE")
+	end
+	button:SetApplicationCount(count)
+end
+
+local function ResizeBuffButtons(container, size)
+	if C_Secrets.ShouldAurasBeSecret() then
+		return
+	end
+	for i = 1, container:GetAuraGroupFrameCount(BUFF_GROUP) do
+		container:GetAuraGroupFrame(BUFF_GROUP, i):SetSize(size, size)
+	end
+end
+
+local function CreateBuffContainer(frame, unit, u)
+	local container = CreateFrame("AuraContainer", nil, frame, "CustomAuraContainerTemplate")
+	container:SetPoint("CENTER", frame, "CENTER")
+	container:SetSize(1, 1)
+	container:Hide()
+	container:AddAuraGroup(BUFF_GROUP, L.BuffFilter(u.buffsMineOnly), {
+		maxFrameCount = u.buffMax,
+		initializeFrame = function(button)
+			InitializeBuffButton(button, unit)
+		end,
+		layout = {
+			elementWidth = u.buffSize,
+			elementHeight = u.buffSize,
+			elementSpacing = BUFF_SPACING,
+		},
+	})
+	return container
+end
+
+function UnitFrames:ApplyPendingBuffResize()
+	if not self.buffResizePending or C_Secrets.ShouldAurasBeSecret() then
+		return
+	end
+	local p = self.db.profile
+	for button, count in pairs(initializedBuffButtons) do
+		local unit = buffButtonUnits[button]
+		local u = unit and p.units[unit]
+		if u then
+			button:SetSize(u.buffSize, u.buffSize)
+		end
+		ns.Media:SetFont(count, p.font, BUFF_COUNT_SIZE, "OUTLINE")
+		local timer = buffTimerTexts[button]
+		if timer then
+			ns.Media:SetFont(timer, p.font, math.max(8, p.fontSize - 2), "OUTLINE")
+		end
+	end
+	for unit, frame in pairs(self.frames) do
+		local u = p.units[unit]
+		if u and frame.buffs then
+			ResizeBuffButtons(frame.buffs, u.buffSize)
+		end
+	end
+	self.buffResizePending = false
 end
 
 function UnitFrames:Build()
@@ -235,9 +366,18 @@ function UnitFrames:Build()
 				frame.pvp:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 1, 2)
 				frame.pvp:Hide()
 			end
+			if L.BUFF_UNITS[unit] then
+				local ok, buffsOrErr = pcall(CreateBuffContainer, frame, unit, self.db.profile.units[unit])
+				if ok then
+					frame.buffs = buffsOrErr
+				elseif not self.buffContainerError then
+					self.buffContainerError = buffsOrErr
+				end
+			end
 
 			frame:HookScript("OnShow", function()
 				self:UpdateUnit(unit)
+				self:UpdateBuffs(unit)
 			end)
 			frame:HookScript("OnEnter", function(owner)
 				self:ShowTooltip(owner)
@@ -313,6 +453,33 @@ function UnitFrames:Layout()
 		else
 			frame:SetShown(u.enabled)
 		end
+		if frame.buffs then
+			if not (u.enabled and u.buffs) then
+				frame.buffs:Hide()
+			else
+				frame.buffs:ClearAllPoints()
+				local point, relPoint, x, y = L.BuffPoint(u.buffAnchor, BUFF_SPACING)
+				frame.buffs:SetPoint(point, frame, relPoint, x, y)
+				frame.buffs:SetAuraGroupFilterString(BUFF_GROUP, L.BuffFilter(u.buffsMineOnly))
+				frame.buffs:SetAuraGroupMaxFrameCount(BUFF_GROUP, u.buffMax)
+				frame.buffs:SetAuraGroupLayout(BUFF_GROUP, {
+					elementWidth = u.buffSize,
+					elementHeight = u.buffSize,
+					elementSpacing = BUFF_SPACING,
+				})
+				frame.buffs:SetUnit(unit)
+				frame.buffs:Show()
+				if C_Secrets.ShouldAurasBeSecret() then
+					self.buffResizePending = true
+					ns.Combat:Run("UnitFrames:buffSize", function()
+						self:ApplyPendingBuffResize()
+					end)
+				else
+					ResizeBuffButtons(frame.buffs, u.buffSize)
+					self:ApplyPendingBuffResize()
+				end
+			end
+		end
 		self:LayoutBars(unit)
 	end
 end
@@ -341,6 +508,7 @@ function UnitFrames:UpdateAll()
 	self:UpdateDruidMana()
 	for unit in pairs(self.frames) do
 		self:UpdateUnit(unit)
+		self:UpdateBuffs(unit)
 	end
 end
 
@@ -355,6 +523,24 @@ function UnitFrames:OnUnitEvent(event, unit)
 	end
 	for _, u in ipairs(L.EventUnits(unit)) do
 		self:UpdateUnit(u)
+	end
+end
+
+function UnitFrames:OnUnitAura(_, unit)
+	if not L.BUFF_UNITS[unit] or L.POLLED[unit] then
+		return
+	end
+	self:UpdateBuffs(unit)
+end
+
+function UnitFrames:UpdateBuffs(unit)
+	local frame = self.frames[unit]
+	if not frame or not frame.buffs or not frame.buffs:IsShown() or not frame:IsVisible() then
+		return
+	end
+	frame.buffs:UpdateAllAuras()
+	if self.buffResizePending then
+		self:ApplyPendingBuffResize()
 	end
 end
 
@@ -725,17 +911,73 @@ function UnitFrames:GetOptions()
 				set = uset(key),
 			}
 		end
+		local unitArgs = {
+			enabled = { type = "toggle", name = "Show", order = 1, get = uget("enabled"), set = uset("enabled") },
+			width = urange("width", "Width", 2, 60, 400),
+			height = urange("height", "Height", 3, 14, 100),
+			powerHeight = urange("powerHeight", "Power bar height", 4, 0, 30),
+		}
+		if L.BUFF_UNITS[unit] then
+			unitArgs.buffs = { type = "toggle", name = "Buffs", order = 5, get = uget("buffs"), set = uset("buffs") }
+			unitArgs.buffsMineOnly = {
+				type = "toggle",
+				name = "Only my buffs",
+				order = 6,
+				get = uget("buffsMineOnly"),
+				set = uset("buffsMineOnly"),
+				disabled = function()
+					return not uf.db.profile.units[unit].buffs
+				end,
+			}
+			unitArgs.buffAnchor = {
+				type = "select",
+				name = "Buff anchor",
+				order = 7,
+				values = {
+					TOPLEFT = "Above left",
+					TOPRIGHT = "Above right",
+					BOTTOMLEFT = "Below left",
+					BOTTOMRIGHT = "Below right",
+				},
+				get = uget("buffAnchor"),
+				set = uset("buffAnchor"),
+				disabled = function()
+					return not uf.db.profile.units[unit].buffs
+				end,
+			}
+			unitArgs.buffSize = {
+				type = "range",
+				name = "Buff size",
+				order = 8,
+				min = 10,
+				max = 40,
+				step = 1,
+				get = uget("buffSize"),
+				set = uset("buffSize"),
+				disabled = function()
+					return not uf.db.profile.units[unit].buffs
+				end,
+			}
+			unitArgs.buffMax = {
+				type = "range",
+				name = "Max buffs",
+				order = 9,
+				min = 1,
+				max = 16,
+				step = 1,
+				get = uget("buffMax"),
+				set = uset("buffMax"),
+				disabled = function()
+					return not uf.db.profile.units[unit].buffs
+				end,
+			}
+		end
 		args[unit] = {
 			type = "group",
 			name = L.LABELS[unit],
 			order = 30 + i,
 			inline = true,
-			args = {
-				enabled = { type = "toggle", name = "Show", order = 1, get = uget("enabled"), set = uset("enabled") },
-				width = urange("width", "Width", 2, 60, 400),
-				height = urange("height", "Height", 3, 14, 100),
-				powerHeight = urange("powerHeight", "Power bar height", 4, 0, 30),
-			},
+			args = unitArgs,
 		}
 	end
 	return { type = "group", name = "UnitFrames", args = args }
@@ -756,6 +998,8 @@ function UnitFrames:GetDebugChecks()
 					UnitGetIncomingHeals = UnitGetIncomingHeals,
 					UnitGetTotalAbsorbs = UnitGetTotalAbsorbs,
 					["C_Spell.GetSpellPowerCost"] = C_Spell and C_Spell.GetSpellPowerCost,
+					["C_UnitAuras.GetUnitAuras"] = C_UnitAuras and C_UnitAuras.GetUnitAuras,
+					["C_Secrets.ShouldAurasBeSecret"] = C_Secrets and C_Secrets.ShouldAurasBeSecret,
 					UnitIsPVP = UnitIsPVP,
 					UnitIsPVPFreeForAll = UnitIsPVPFreeForAll,
 					UnitFactionGroup = UnitFactionGroup,
@@ -782,6 +1026,115 @@ function UnitFrames:GetDebugChecks()
 					built = built + 1
 				end
 				return (built == #L.UNITS) and "PASS" or "FAIL", built, self.updates
+			end,
+		},
+		{
+			name = "buffs",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				for unit in pairs(L.BUFF_UNITS) do
+					local frame = self.frames[unit]
+					if not frame or not frame.buffs then
+						return "FAIL", unit, self.buffContainerError or "missing buff container"
+					end
+					local u = self.db.profile.units[unit]
+					local expectedShown = u.enabled and u.buffs
+					if frame.buffs:IsShown() ~= expectedShown then
+						return "FAIL", unit, frame.buffs:IsShown(), expectedShown
+					end
+					if frame.buffs:IsShown() and frame.buffs:GetUnit() ~= unit then
+						return "FAIL", unit, frame.buffs:GetUnit()
+					end
+				end
+				return "PASS"
+			end,
+		},
+		{
+			name = "buff icons",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				if C_Secrets.ShouldAurasBeSecret() then
+					return "INFO", "secret"
+				end
+				local checked = 0
+				local protected = nil
+				for unit in pairs(L.BUFF_UNITS) do
+					local frame = self.frames[unit]
+					local u = self.db.profile.units[unit]
+					if frame and frame.buffs and frame:IsVisible() and frame.buffs:IsShown() then
+						checked = checked + 1
+						protected = frame.buffs:IsProtected()
+						local filter = L.BuffFilter(u.buffsMineOnly)
+						local okAuras, auras = pcall(C_UnitAuras.GetUnitAuras, unit, filter)
+						if not okAuras or type(auras) ~= "table" then
+							return "FAIL", unit, "auras"
+						end
+						local rendered = 0
+						local count = frame.buffs:GetAuraGroupFrameCount(BUFF_GROUP)
+						for i = 1, count do
+							local okButton, button = pcall(frame.buffs.GetAuraGroupFrame, frame.buffs, BUFF_GROUP, i)
+							if okButton and button and button:IsShown() then
+								rendered = rendered + 1
+								local okSize = pcall(button.GetSize, button)
+								if not okSize then
+									return "FAIL", unit, "size"
+								end
+							end
+						end
+						local expected = math.min(#auras, u.buffMax)
+						if rendered ~= expected then
+							return "FAIL", unit, rendered, expected, frame.buffs:IsProtected()
+						end
+					end
+				end
+				if checked == 0 then
+					return "SKIP", "no buffed unit shown"
+				end
+				return "PASS", checked, protected
+			end,
+		},
+		{
+			name = "buff filters",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				if C_Secrets.ShouldAurasBeSecret() then
+					return "INFO", "secret"
+				end
+				if not UnitExists("target") then
+					return "SKIP", "no target"
+				end
+				local okAll, all = pcall(C_UnitAuras.GetUnitAuras, "target", "HELPFUL")
+				local okMine, mine = pcall(C_UnitAuras.GetUnitAuras, "target", "HELPFUL|PLAYER")
+				if not okAll or not okMine or type(all) ~= "table" or type(mine) ~= "table" then
+					return "FAIL", okAll, okMine, type(all), type(mine)
+				end
+				return (#mine <= #all) and "PASS" or "FAIL", #mine, #all
+			end,
+		},
+		{
+			name = "buff tooltip",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				for unit in pairs(L.BUFF_UNITS) do
+					local frame = self.frames[unit]
+					if frame and frame.buffs and frame.buffs:GetAuraGroupFrameCount(BUFF_GROUP) > 0 then
+						local okButton, button = pcall(frame.buffs.GetAuraGroupFrame, frame.buffs, BUFF_GROUP, 1)
+						if okButton and button then
+							local okMouse, mouseEnabled = pcall(button.IsMouseEnabled, button)
+							local okEnter, onEnter = pcall(button.GetScript, button, "OnEnter")
+							return "INFO", unit, okMouse and mouseEnabled, okEnter and onEnter ~= nil
+						end
+					end
+				end
+				return "INFO", "no initialized buff button"
 			end,
 		},
 		{

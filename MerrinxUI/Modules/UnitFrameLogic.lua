@@ -5,18 +5,26 @@ ns.UnitFrameLogic = UnitFrameLogic
 
 local L = UnitFrameLogic
 
-L.UNITS = { "player", "target", "targettarget", "focus", "pet" }
+L.UNITS = { "player", "target", "targettarget", "focus", "focustarget", "pet" }
 
 L.LABELS = {
 	player = "Player",
 	target = "Target",
 	targettarget = "Target of Target",
 	focus = "Focus",
+	focustarget = "Focus Target",
 	pet = "Pet",
 }
 
 -- Units the client sends no unit events for; they are polled.
-L.POLLED = { targettarget = true }
+L.POLLED = { targettarget = true, focustarget = true }
+
+L.BUFF_UNITS = {
+	target = true,
+	targettarget = true,
+	focus = true,
+	focustarget = true,
+}
 
 -- Heights of the stacked bars inside a frame of fixed height: the health bar
 -- takes what the power bar and the druid mana bar leave, each below a 1px gap.
@@ -38,9 +46,12 @@ function L.ShowDruidMana(enabled, class, powerType, manaType)
 	return powerType ~= manaType
 end
 
--- Units owning a unit event; "target" also drives the target-of-target.
+-- Units owning a unit event; "target" and "focus" also drive their target frames.
 -- Lists are shared so the per-event hot path allocates nothing; callers must not mutate them.
-local EVENT_UNITS = { target = { "target", "targettarget" } }
+local EVENT_UNITS = {
+	target = { "target", "targettarget" },
+	focus = { "focus", "focustarget" },
+}
 
 function L.EventUnits(unit)
 	local units = EVENT_UNITS[unit]
@@ -49,6 +60,23 @@ function L.EventUnits(unit)
 		EVENT_UNITS[unit] = units
 	end
 	return units
+end
+
+function L.BuffFilter(mineOnly)
+	return mineOnly and "HELPFUL|PLAYER" or "HELPFUL"
+end
+
+function L.BuffPoint(anchor, spacing)
+	if anchor == "TOPRIGHT" then
+		return "BOTTOMRIGHT", "TOPRIGHT", 0, spacing
+	end
+	if anchor == "BOTTOMLEFT" then
+		return "TOPLEFT", "BOTTOMLEFT", 0, -spacing
+	end
+	if anchor == "BOTTOMRIGHT" then
+		return "TOPRIGHT", "BOTTOMRIGHT", 0, -spacing
+	end
+	return "BOTTOMLEFT", "TOPLEFT", 0, spacing
 end
 
 function L.Watched(unit)
