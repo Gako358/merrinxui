@@ -85,6 +85,14 @@ function L.Format(seconds)
 	return string.format("%.1f", seconds)
 end
 
+function L.BarOffset(slot, height, gap, growUp)
+	local d = (slot - 1) * (height + gap)
+	if growUp then
+		return d
+	end
+	return -d
+end
+
 function L.Preview(now)
 	return {
 		{ slot = 1, spellID = 1293241, start = now - 6, expires = now + 12 },

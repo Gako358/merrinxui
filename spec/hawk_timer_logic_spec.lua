@@ -160,4 +160,11 @@ describe("HawkTimerLogic", function()
 			assert.is_true(L.IsHawkSpell(hawk.spellID))
 		end
 	end)
+
+	it("HT15: BarOffset stacks downward by default and upward when growUp", function()
+		assert.are.equal(0, L.BarOffset(1, 16, 2, false))
+		assert.are.equal(-18, L.BarOffset(2, 16, 2, false))
+		assert.are.equal(0, L.BarOffset(1, 16, 2, true))
+		assert.are.equal(18, L.BarOffset(2, 16, 2, true))
+	end)
 end)

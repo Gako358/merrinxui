@@ -18,6 +18,7 @@ local defaults = {
 		barTexture = FontLogic.GLOBAL,
 		font = FontLogic.GLOBAL,
 		fontSize = 12,
+		growUp = false,
 		position = { point = "CENTER", x = 0, y = -120 },
 	},
 }
@@ -140,12 +141,13 @@ function HawkTimer:Layout()
 	local p = self.db.profile
 	self.frame:SetSize(p.width, 2 * p.height + GAP)
 	ns.Mover:Apply(self.frame)
+	local edge = p.growUp and "BOTTOM" or "TOP"
 	for slot, bar in ipairs(self.bars) do
 		bar.frame:ClearAllPoints()
 		bar.frame:SetSize(p.width, p.height)
-		local y = -(slot - 1) * (p.height + GAP)
-		bar.frame:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, y)
-		bar.frame:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", 0, y)
+		local y = L.BarOffset(slot, p.height, GAP, p.growUp)
+		bar.frame:SetPoint(edge .. "LEFT", self.frame, edge .. "LEFT", 0, y)
+		bar.frame:SetPoint(edge .. "RIGHT", self.frame, edge .. "RIGHT", 0, y)
 		bar.icon:SetSize(p.height, p.height)
 		bar.status:SetMinMaxValues(0, L.DURATION)
 		ns.Media:SetStatusBarTexture(bar.status, p.barTexture)
@@ -275,6 +277,14 @@ function HawkTimer:GetSectionOptions()
 			step = 1,
 			get = get("fontSize"),
 			set = set("fontSize"),
+		},
+		growUp = {
+			type = "toggle",
+			name = "Grow upwards",
+			order = 7,
+			desc = "Stacks the second hawk bar above the first instead of below",
+			get = get("growUp"),
+			set = set("growUp"),
 		},
 	}
 
