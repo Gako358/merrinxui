@@ -55,6 +55,14 @@ local function flowDirection(direction)
 	return AnchorUtil.FlowDirection.Right
 end
 
+local DEFAULT_FONT_SIZE = 12
+
+local function setInitialFont(fs, barKey, sizeOffset)
+	local style = containerState[barKey] and containerState[barKey].style or {}
+	local size = math.max(8, (style.fontSize or DEFAULT_FONT_SIZE) - sizeOffset)
+	ns.Media:SetFont(fs, style.font, size, "OUTLINE")
+end
+
 local function withCombatDeferral(key, fn)
 	if InCombatLockdown() then
 		ns.Combat:Run(key, fn)
@@ -156,6 +164,7 @@ local function initializeButton(barKey, button)
 	local count = overlay:CreateFontString(nil, "OVERLAY")
 	count:SetPoint("BOTTOMRIGHT", button)
 	count:SetWordWrap(false)
+	setInitialFont(count, barKey, 0)
 	button:SetApplicationCount(count)
 
 	initializedButtons[button] = {
@@ -241,6 +250,7 @@ function Auras.Create(barKey, parent)
 					local label = frame:CreateFontString(nil, "OVERLAY")
 					label:SetPoint("TOP", frame, "BOTTOM", 0, -1)
 					label:SetWordWrap(false)
+					setInitialFont(label, barKey, 2)
 					enchantLabels[barKey][slotInfo.key] = label
 				end
 			end
