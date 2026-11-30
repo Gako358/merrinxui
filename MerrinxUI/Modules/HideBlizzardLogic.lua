@@ -32,6 +32,8 @@ HideBlizzardLogic.GROUPS = {
 	{ key = "castBar", frames = { "PlayerCastingBarFrame" }, unregisterEvents = true },
 	-- Blizzard_SwingTimer bars are Edit Mode managed frames; the showSwingTimer CVar hides them cleanly.
 	{ key = "swingTimer", frames = {} },
+	-- Blizzard_CooldownViewer is Edit Mode managed; the cooldownViewerEnabled CVar hides it cleanly.
+	{ key = "cooldownViewer", frames = {} },
 }
 
 local VALID_KEYS = {}

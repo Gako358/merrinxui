@@ -15,17 +15,25 @@ local defaults = {
 		unitFrames = false,
 		castBar = false,
 		swingTimer = false,
+		cooldownViewer = false,
 	},
 	global = {
 		meterCVarOwned = false,
 		swingCVarOwned = false,
+		cooldownViewerCVarOwned = false,
 	},
 }
 
--- Both CVars are account-wide, so ownership lives in db.global.
+-- These CVars are account-wide, so ownership lives in db.global.
 local CVARS = {
 	{ group = "damageMeter", cvar = "damageMeterEnabled", owned = "meterCVarOwned", check = "meter cvar" },
 	{ group = "swingTimer", cvar = "showSwingTimer", owned = "swingCVarOwned", check = "swing cvar" },
+	{
+		group = "cooldownViewer",
+		cvar = "cooldownViewerEnabled",
+		owned = "cooldownViewerCVarOwned",
+		check = "cooldown viewer cvar",
+	},
 }
 
 local CVAR_GROUPS = {}
@@ -44,6 +52,7 @@ local GROUP_NAMES = {
 	unitFrames = "Unit Frames",
 	castBar = "Cast Bar",
 	swingTimer = "Swing Timer",
+	cooldownViewer = "Cooldown Manager",
 }
 
 function HideBlizzard:OnInitialize()
@@ -203,6 +212,11 @@ function HideBlizzard:GetOptions()
 				"swingTimer",
 				9,
 				"Turns off Blizzard's swing timer bars (the showSwingTimer setting)."
+			),
+			cooldownViewer = groupToggle(
+				"cooldownViewer",
+				10,
+				"Turns off Blizzard's Cooldown Manager (the cooldownViewerEnabled setting)."
 			),
 		},
 	}

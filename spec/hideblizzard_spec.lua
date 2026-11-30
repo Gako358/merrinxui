@@ -27,9 +27,10 @@ describe("HideBlizzardLogic", function()
 			unitFrames = { "PlayerFrame", "TargetFrame", "FocusFrame", "PetFrame" },
 			castBar = { "PlayerCastingBarFrame" },
 			swingTimer = {},
+			cooldownViewer = {},
 		}
 
-		it("has exactly the ten known groups with the planned frame names", function()
+		it("has exactly the eleven known groups with the planned frame names", function()
 			local seen = {}
 			for _, g in ipairs(ns.HideBlizzardLogic.GROUPS) do
 				seen[g.key] = true
@@ -42,7 +43,7 @@ describe("HideBlizzardLogic", function()
 			for _ in pairs(seen) do
 				count = count + 1
 			end
-			assert.are.equal(10, count)
+			assert.are.equal(11, count)
 		end)
 
 		it("unregisters events only for xp, unit frames and the cast bar", function()

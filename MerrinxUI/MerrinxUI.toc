@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MerrinxUI
 ## Author: merrinx
-## Version: 1.0.25
+## Version: 1.0.26
 ## X-Curse-Project-ID: 1796160
 ## SavedVariables: MerrinxUIDB
 
@@ -98,3 +98,8 @@ Modules\GearAdvisorData.lua
 Modules\GearAdvisorBags.lua
 Modules\GearAdvisor.lua
 Modules\Enhance.lua
+Modules\CooldownManagerLogic.lua
+Modules\CooldownManagerIcons.lua
+Modules\CooldownManagerAuras.lua
+Modules\CooldownManagerOptions.lua
+Modules\CooldownManager.lua
