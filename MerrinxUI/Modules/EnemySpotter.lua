@@ -477,6 +477,7 @@ function EnemySpotter:CreateWindow()
 	ns.Mover:Register(frame, "Enemy Spotter", function()
 		return self.db.profile.position
 	end)
+	ns.Mover:EnableDrag(frame, header)
 end
 
 local function createButton(parent, text, onClick)

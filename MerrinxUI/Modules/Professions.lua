@@ -155,6 +155,7 @@ function Professions:OnInitialize()
 	ns.Mover:Register(frame, "Profession Guide", function()
 		return self.db.profile.position
 	end)
+	ns.Mover:EnableDrag(frame, header)
 end
 
 function Professions:OnEnable()

@@ -267,6 +267,8 @@ function LootRolls:OnInitialize()
 	ns.Mover:Register(self.frame, "Loot rolls", function()
 		return self.db.profile.position
 	end)
+	ns.Mover:EnableDrag(self.frame, self.header)
+	ns.Mover:EnableDrag(self.frame, self.linkArea)
 
 	ns.addon:RegisterSlash("rolls", function(arg)
 		self:Slash(arg)
@@ -354,6 +356,7 @@ function LootRolls:CreateFrame()
 	linkArea:SetPoint("TOPLEFT", icon, "TOPLEFT")
 	linkArea:SetPoint("BOTTOMRIGHT", prevButton, "BOTTOMLEFT", -4, 0)
 	linkArea:EnableMouse(true)
+	self.linkArea = linkArea
 	linkArea:SetScript("OnEnter", function()
 		if self.linkHyperlink then
 			GameTooltip:SetOwner(linkArea, "ANCHOR_RIGHT")

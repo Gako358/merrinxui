@@ -12,6 +12,8 @@ local DRAG_START = 3
 
 local isUnlocked = false
 local entries = {} -- frame -> { frame, label, getPosition, onMoved, overlay, coords, dragging, hovered }
+local moving
+local dragHandles = {} -- frame -> { handle, ... }
 local active, selected
 local grid, guides, editor
 
@@ -504,6 +506,64 @@ function Mover:Apply(frame)
 	return true
 end
 
+local function stopMoving(frame)
+	if moving ~= frame then
+		return
+	end
+	moving = nil
+	frame:StopMovingOrSizing()
+	frame:SetUserPlaced(false)
+
+	local entry = entries[frame]
+	if not entry then
+		return
+	end
+
+	local cx, cy = frame:GetCenter()
+	if cx then
+		local x, y = MoverLogic.CenterOffset(
+			cx,
+			cy,
+			frame:GetEffectiveScale(),
+			UIParent:GetWidth(),
+			UIParent:GetHeight(),
+			UIParent:GetEffectiveScale()
+		)
+		local pos = entry.getPosition()
+		pos.point, pos.x, pos.y = "CENTER", x, y
+	end
+
+	Mover:Apply(frame)
+	ns.Debug:Log("Mover", "move", entry.label)
+	moved(entry)
+end
+
+-- StartMoving is blocked in combat for protected frames; EnableDrag is for unprotected frames only.
+function Mover:EnableDrag(frame, handle)
+	if not dragHandles[frame] then
+		dragHandles[frame] = {}
+		frame:SetMovable(true)
+		frame:SetClampedToScreen(true)
+		frame:HookScript("OnHide", function()
+			stopMoving(frame)
+		end)
+	end
+
+	table.insert(dragHandles[frame], handle)
+	handle:EnableMouse(true)
+	handle:RegisterForDrag("LeftButton")
+	handle:HookScript("OnDragStart", function()
+		if isUnlocked or moving or not entries[frame] then
+			return
+		end
+		moving = frame
+		frame:StartMoving()
+	end)
+	handle:HookScript("OnDragStop", function()
+		stopMoving(frame)
+	end)
+end
+
 function Mover:SetUnlocked(value)
 	value = not not value
 
@@ -585,7 +645,7 @@ ns.Debug:RegisterChecks("Mover", function()
 		table.insert(checks, {
 			name = "position " .. label,
 			run = function()
-				if entry.dragging or frame:GetNumPoints() == 0 then
+				if entry.dragging or moving == frame or frame:GetNumPoints() == 0 then
 					return "SKIP"
 				end
 
@@ -614,6 +674,23 @@ ns.Debug:RegisterChecks("Mover", function()
 				return (entry.overlay:IsShown() == isUnlocked) and "PASS" or "FAIL"
 			end,
 		})
+
+		if dragHandles[frame] then
+			local handles = dragHandles[frame]
+			table.insert(checks, {
+				name = "drag " .. label,
+				run = function()
+					local allEnabled = true
+					for _, handle in ipairs(handles) do
+						if not handle:IsMouseEnabled() then
+							allEnabled = false
+						end
+					end
+					local ok = frame:IsMovable() and frame:IsClampedToScreen() and allEnabled
+					return ok and "PASS" or "FAIL", frame:IsMovable(), #handles, moving == frame
+				end,
+			})
+		end
 	end
 
 	return checks
