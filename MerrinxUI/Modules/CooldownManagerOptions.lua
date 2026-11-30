@@ -251,7 +251,7 @@ local function entriesGroup(module, key)
 			add = {
 				type = "input",
 				name = "Add",
-				usage = function()
+				desc = function()
 					local bar = barFor(module, key)
 					return kindUsage(bar and bar.kind)
 				end,
