@@ -307,7 +307,7 @@ function CooldownManager:RenameBar(key, name)
 				ns.Mover:Unregister(root)
 				if bar.enabled then
 					ns.Mover:Register(root, bar.name, function()
-						return bar.position
+						return self.db.profile.bars[key].position
 					end)
 					ns.Mover:Apply(root)
 				end
@@ -651,10 +651,10 @@ function CooldownManager:EnabledEnchantSlots(key)
 	return count
 end
 
-function CooldownManager:ApplyBarMover(bar, root)
+function CooldownManager:ApplyBarMover(key, bar, root)
 	if bar.enabled then
 		ns.Mover:Register(root, bar.name, function()
-			return bar.position
+			return self.db.profile.bars[key].position
 		end)
 		ns.Mover:Apply(root)
 	else
@@ -746,7 +746,7 @@ function CooldownManager:LayoutBar(key)
 				icon:Hide()
 			end
 		end
-		self:ApplyBarMover(bar, root)
+		self:ApplyBarMover(key, bar, root)
 	end)
 end
 
