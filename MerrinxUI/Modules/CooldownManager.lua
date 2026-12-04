@@ -19,6 +19,9 @@ local defaults = {
 }
 
 local function spellName(id)
+	if type(id) ~= "number" then
+		return nil
+	end
 	local name = C_Spell.GetSpellName(id)
 	if type(name) ~= "string" or issecretvalue(name) then
 		return nil
