@@ -388,12 +388,21 @@ function Windows:ApplyClassColor(bar, unit)
 	end
 
 	unit = unit or bar.unit
-	if type(unit) ~= "string" or not UnitIsPlayer or not UnitIsPlayer(unit) then
+	if type(unit) ~= "string" or issecretvalue(unit) or not UnitIsPlayer then
+		self:RestoreBar(bar)
+		return
+	end
+	local isPlayer = UnitIsPlayer(unit)
+	if issecretvalue(isPlayer) or not isPlayer then
 		self:RestoreBar(bar)
 		return
 	end
 
 	local _, class = UnitClass(unit)
+	if type(class) ~= "string" or issecretvalue(class) then
+		self:RestoreBar(bar)
+		return
+	end
 	local colors = RAID_CLASS_COLORS
 	local color = type(colors) == "table" and colors[class] or nil
 	if type(color) ~= "table" then
