@@ -9,12 +9,22 @@ describe("Enhance", function()
 			BuffReminders = true,
 			CastBars = true,
 			CooldownVoice = true,
+			Flights = true,
 			GearAdvisor = true,
+			Interface = true,
+			Library = true,
+			Loot = true,
+			LowRank = true,
+			Merchant = true,
 			MouseCircle = true,
+			PetTraining = true,
 			Professions = true,
+			Quests = true,
 			RangeText = true,
+			Social = true,
 			SpellHistory = true,
 			Warnings = true,
+			Windows = true,
 			XPBar = true,
 		}
 
@@ -57,42 +67,62 @@ describe("Enhance", function()
 			"BuffReminders",
 			"CastBars",
 			"CooldownVoice",
+			"Flights",
 			"GearAdvisor",
+			"Interface",
+			"Library",
+			"Loot",
+			"LowRank",
+			"Merchant",
 			"MouseCircle",
+			"PetTraining",
 			"Professions",
+			"Quests",
 			"RangeText",
+			"Social",
 			"SpellHistory",
 			"Warnings",
+			"Windows",
 			"XPBar",
 			"LayerHop",
 		}, requested)
 	end)
 
-	it("orders the 11 present modules by TABS order with LayerHop absent", function()
+	it("orders the 21 present modules by TABS order with LayerHop absent", function()
 		local options = Enhance:GetOptions()
 		local args = options.args
 		local names = {}
 		for name in pairs(args) do
 			names[#names + 1] = name
 		end
-		assert.are.equal(11, #names)
+		assert.are.equal(21, #names)
 		assert.is_nil(args.LayerHop)
 		assert.are.equal(1, args.Performance.order)
 		assert.are.equal(2, args.BuffReminders.order)
 		assert.are.equal(3, args.CastBars.order)
 		assert.are.equal(4, args.CooldownVoice.order)
-		assert.are.equal(5, args.GearAdvisor.order)
-		assert.are.equal(6, args.MouseCircle.order)
-		assert.are.equal(7, args.Professions.order)
-		assert.are.equal(8, args.RangeText.order)
-		assert.are.equal(9, args.SpellHistory.order)
-		assert.are.equal(10, args.Warnings.order)
-		assert.are.equal(11, args.XPBar.order)
+		assert.are.equal(5, args.Flights.order)
+		assert.are.equal(6, args.GearAdvisor.order)
+		assert.are.equal(7, args.Interface.order)
+		assert.are.equal(8, args.Library.order)
+		assert.are.equal(9, args.Loot.order)
+		assert.are.equal(10, args.LowRank.order)
+		assert.are.equal(11, args.Merchant.order)
+		assert.are.equal(12, args.MouseCircle.order)
+		assert.are.equal(13, args.PetTraining.order)
+		assert.are.equal(14, args.Professions.order)
+		assert.are.equal(15, args.Quests.order)
+		assert.are.equal(16, args.RangeText.order)
+		assert.are.equal(17, args.Social.order)
+		assert.are.equal(18, args.SpellHistory.order)
+		assert.are.equal(19, args.Warnings.order)
+		assert.are.equal(20, args.Windows.order)
+		assert.are.equal(21, args.XPBar.order)
 	end)
 
-	it("orders LayerHop 12th when present", function()
+	it("orders LayerHop 22nd when present", function()
 		modules.LayerHop = true
 		local options = Enhance:GetOptions()
-		assert.are.equal(12, options.args.LayerHop.order)
+		assert.are.equal(22, options.args.LayerHop.order)
 	end)
 end)

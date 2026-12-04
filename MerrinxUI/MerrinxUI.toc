@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: MerrinxUI
 ## Author: merrinx
-## Version: 1.0.30
+## X-License: GPL-3.0-or-later
+## Version: 1.0.31
 ## X-Curse-Project-ID: 1796160
 ## SavedVariables: MerrinxUIDB
 
@@ -18,6 +19,7 @@ Util\FontLogic.lua
 Util\Media.lua
 Util\TooltipIdLogic.lua
 Util\TooltipIds.lua
+Util\Popup.lua
 Options\Theme.lua
 Options\OptionsLogic.lua
 Options\OptionsWindow.lua
@@ -97,6 +99,40 @@ Modules\GearAdvisorLogic.lua
 Modules\GearAdvisorData.lua
 Modules\GearAdvisorBags.lua
 Modules\GearAdvisor.lua
+Modules\QoLData\LibraryBooks.lua
+Modules\QoLData\FlightPaths.lua
+Modules\QoLData\PetTraining.lua
+Modules\QoLData\Disenchant.lua
+Modules\MerchantLogic.lua
+Modules\Merchant.lua
+Modules\QuestLogic.lua
+Modules\Quests.lua
+Modules\LootLogic.lua
+Modules\Loot.lua
+Modules\SocialLogic.lua
+Modules\Social.lua
+Modules\InterfaceLogic.lua
+Modules\Interface.lua
+Modules\WindowsLogic.lua
+Modules\Windows.lua
+Modules\LowRankLogic.lua
+Modules\LowRank.lua
+Modules\FlightLogic.lua
+Modules\Flights.lua
+Modules\LibraryLogic.lua
+Modules\Library.lua
+Modules\PetTrainingLogic.lua
+Modules\PetTraining.lua
+Modules\InfoBarLogic.lua
+Modules\InfoBarElementLogic.lua
+Modules\InfoBarElements.lua
+Modules\InfoBar.lua
+Modules\MinimapLogic.lua
+Modules\Minimap.lua
+Modules\GuildLogic.lua
+Modules\Guild.lua
+Modules\GuildGamesLogic.lua
+Modules\GuildGames.lua
 Modules\Enhance.lua
 Modules\CooldownManagerLogic.lua
 Modules\CooldownManagerIcons.lua

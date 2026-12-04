@@ -107,6 +107,22 @@ describe("ChatLogic", function()
 		end)
 	end)
 
+	describe("auto hide", function()
+		it("marks only due idle timers as due", function()
+			assert.is_false(L.AutoHideDue(0, 999))
+			assert.is_false(L.AutoHideDue(10, 9))
+			assert.is_true(L.AutoHideDue(10, 10))
+		end)
+	end)
+
+	describe("font size", function()
+		it("clamps to blizzard or supported range", function()
+			assert.are.equal(0, L.ClampFontSize(0))
+			assert.are.equal(8, L.ClampFontSize(5))
+			assert.are.equal(24, L.ClampFontSize(30))
+		end)
+	end)
+
 	describe("timestamps", function()
 		it("orders the formats as the Social settings values, blizzard first", function()
 			local values = {}

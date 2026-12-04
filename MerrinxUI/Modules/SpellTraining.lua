@@ -65,6 +65,23 @@ local function ensureModel()
 	return model
 end
 
+ns.SpellTraining = {
+	AvailableCount = function()
+		local m = ensureModel()
+		if m == nil then
+			return nil
+		end
+
+		local groups = L.Categorize(m, UnitLevel("player"), known)
+		for _, group in ipairs(groups) do
+			if group.key == "available" then
+				return group.count or 0
+			end
+		end
+		return 0
+	end,
+}
+
 local function visibleRows()
 	local height = panel:GetHeight()
 	return math.max(0, math.floor((height - HEADER_HEIGHT - PADDING) / ROW_HEIGHT))

@@ -569,6 +569,7 @@
           merrinxui = pkgs.runCommand "merrinxui" { } ''
             mkdir -p "$out/MerrinxUI"
             cp -r ${./MerrinxUI}/. "$out/MerrinxUI"/
+            cp ${./LICENSE} "$out/MerrinxUI/LICENSE.txt"
             cp -r ${addonLibs} "$out/MerrinxUI/Libs"
             cp -r ${addonMedia} "$out/MerrinxUI/Media"
             chmod -R u+w "$out/MerrinxUI"

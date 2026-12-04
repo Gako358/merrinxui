@@ -74,8 +74,23 @@ L.BUFFS = {
 	},
 }
 
+L.EXTRAS = {
+	{ key = "tracking", kind = "tracking", lines = { { 2580 }, { 2383 }, { 2481 } } },
+	{ key = "weaponEnchant", kind = "weaponEnchant", classes = { ROGUE = true, SHAMAN = true } },
+}
+
 function L.ForClass(class)
 	return L.BUFFS[class] or {}
+end
+
+function L.Extras(class)
+	local out = {}
+	for _, extra in ipairs(L.EXTRAS) do
+		if extra.classes == nil or extra.classes[class] == true then
+			out[#out + 1] = extra
+		end
+	end
+	return out
 end
 
 local function lineKnown(line, isKnown)
@@ -122,6 +137,39 @@ function L.Status(aura, now, lowSeconds)
 		return "low", remaining
 	end
 	return "ok", remaining
+end
+
+function L.TrackingStatus(activeId, knownIds)
+	if type(knownIds) ~= "table" or #knownIds == 0 then
+		return nil
+	end
+	if type(activeId) == "number" then
+		for _, id in ipairs(knownIds) do
+			if id == activeId then
+				return "ok"
+			end
+		end
+	end
+	return "missing"
+end
+
+function L.WeaponStatus(has, expirationMs, lowSeconds)
+	if has ~= true then
+		return "missing", 0
+	end
+	local remaining = math.max(0, (tonumber(expirationMs) or 0) / 1000)
+	if remaining <= (tonumber(lowSeconds) or 0) then
+		return "low", remaining
+	end
+	return "ok", remaining
+end
+
+function L.Snoozed(snoozes, key, now)
+	if type(snoozes) ~= "table" then
+		return false
+	end
+	local untilAt = snoozes[key]
+	return type(untilAt) == "number" and type(now) == "number" and now < untilAt
 end
 
 local RANK = { ok = 3, low = 2, missing = 1 }

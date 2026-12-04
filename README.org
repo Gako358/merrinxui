@@ -7,24 +7,37 @@ enabled on its own, and they all share one look and one options window.
 | Module         | What it does                                                         |
 |----------------+----------------------------------------------------------------------|
 | ActionBars     | Action bars with opacity, mouseover, combat hiding and a key toggle  |
-| BuffReminders  | Shows your class buffs when they are missing or running low          |
+| BuffReminders  | Shows your class buffs when they are missing or running low, tracks weapon enchants and supports snooze controls |
 | CastBars       | Player, target and focus cast bars, plus a swing timer               |
-| Chat           | Chat window skin, fading, clickable URLs, timestamps and a copy-chat window |
+| Chat           | Chat window skin with hide/auto-hide, history, font size controls, clickable URLs, timestamps and a copy-chat window when Chat is enabled |
 | CooldownManager | Replaces Blizzard's Cooldown Manager with icon bars for cooldowns, utility spells, buffs and weapon enchants, plus your own bars (off by default) |
 | CooldownVoice  | Announces tracked spells coming off cooldown by voice or sound       |
 | DamageMeter    | Multi-window damage, healing, interrupt, dispel and death meter      |
 | EnemySpotter   | Lists nearby enemy players and alerts on a kill-on-sight list        |
+| Flights        | Learnt flight path helper with auto-taxi routing and quality-of-life travel prompts (automations off by default) |
 | GearAdvisor    | Scores items against your equipped gear for each spec of your class using MerrinxUI's own leveling stat weights, in item tooltips and as a marker on bag upgrades (Enhance QoL tab "Gear", off by default) |
+| Guild          | Guild roster and social helpers, including Guild Games tooling and quick interactions |
 | HideBlizzard   | Hides the Blizzard frames that MerrinxUI replaces                    |
+| InfoBar        | Compact status bar with configurable elements for time, location, mail and character info |
+| Interface      | Interface convenience toggles and automation helpers for common UI chores (automations off by default) |
+| Library        | Library book helper that tracks discovered books and can automate reads (automations off by default) |
+| Loot           | Loot quality-of-life helpers for quick pickup and cleanup workflows (automations off by default) |
 | LootRolls      | Shows who chose Need (main or off spec), Greed or Pass on every group loot roll, their rolls, the winner and loot won this instance (always on in party and raid) |
+| LowRank        | Low-rank spell reminder and auto-swap helpers for efficient levelling (automations off by default) |
+| Merchant       | Vendor automation for repair, trash selling and utility shortcuts (automations off by default) |
+| Minimap        | Minimap enhancements for tracking indicators and utility controls     |
 | MouseCircle    | Ring around the mouse pointer with size, style, opacity, colour or class colour (Enhance QoL tab, off by default) |
 | Nameplates     | Styled nameplates with cast bars, debuffs, crowd control, enemy cooldowns, threat and markers |
+| PetTraining    | Pet trainer and skill helper with pet-training data shortcuts (automations off by default) |
 | Professions    | Profession levelling guides                                          |
-| Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Gear, MouseCircle, Professions, RangeText, SpellHistory, Warnings, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
+| Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, Library, Loot, LowRank, Merchant, MouseCircle, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
+| Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |
 | UnitFrames     | Player, target, focus, pet and target-of-target frames               |
-| Warnings       | Low arrow and bullet warnings for hunters and low conjured food and water warnings for mages out of combat, with your own limits, and a Summon Hawk timer for hunters (Enhance QoL tab) |
+| Warnings       | Low ammo and conjured consumable warnings out of combat plus durability alerts, with your own limits and a Summon Hawk timer for hunters (Enhance QoL tab) |
+| Windows        | Window management shortcuts for frame positioning and panel behavior (automations off by default) |
 | XPBar          | Experience bar with rested and completed-quest XP, and time to level on hover |
 
 Shared parts: global font and bar texture (via LibSharedMedia-3.0), frame mover
@@ -44,8 +57,21 @@ on the world map.
 | =/mui log=                 | Show the debug log                         |
 | =/mui copy=                | Copy chat                                  |
 | =/mui rolls=, =/mui rolls test [n]= | Pin the loot roll window, or preview it with n players |
+| =/mui cheapest=            | Show cheapest known options for vendor-related actions |
+| =/mui thanks=              | Send the configured social thank-you line  |
+| =/mui ranks=               | Show low-rank spell helper output          |
+| =/mui play=                | Toggle Guild Games play mode               |
 | =/mui hop=                 | Hop to another layer (needs MerrinxUI_LayerHop) |
 | =/mui kos [name]=          | Add your target or a name to the kill list |
+
+* License
+MerrinxUI is licensed under GPL-3.0-or-later; see =MerrinxUI/LICENSE.txt= in release builds.
+
+OneForAll – Forever by Smoergi (GPL-3.0-or-later, https://github.com/szkane/OneForAll_Forever_zhCN,
+commit =3a6a28bdd2681b0a2bee769d6687103879ee8c5b=, v6.2.16) is attributed for data-derived
+QoLData content listed in =MerrinxUI/Modules/QoLData/OneForAll-NOTICE.txt=.
+
+The bundled What's Training spell data remains derived from What's Training by fusionpit (MIT).
 
 * Installation
 Download =MerrinxUI-<version>.zip= from the GitHub releases and extract it into

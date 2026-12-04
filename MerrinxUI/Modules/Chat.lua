@@ -6,6 +6,8 @@ local AceGUI = LibStub("AceGUI-3.0")
 
 local Chat = ns.addon:NewModule("Chat", "AceEvent-3.0")
 
+BINDING_NAME_MERRINXUI_CHAT_TOGGLE = "Show/hide chat"
+
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local BORDER_COLOR = { 0, 0, 0, 0.9 }
 local URL_HEX = "66bfff"
@@ -19,6 +21,7 @@ local TAB_LINE_Y = 2
 local EDIT_INSET_X = 2
 local EDIT_INSET_Y = 5
 local COPY_SIZE = 16
+local HIDE_SIZE = 16
 
 local TAB_ART = {
 	"Left",
@@ -55,6 +58,55 @@ local URL_EVENTS = {
 	"CHAT_MSG_COMMUNITIES_CHANNEL",
 }
 
+local CHAT_ACTIVITY_EVENTS = {
+	"CHAT_MSG_ACHIEVEMENT",
+	"CHAT_MSG_ADDON",
+	"CHAT_MSG_AFK",
+	"CHAT_MSG_BATTLEGROUND",
+	"CHAT_MSG_BATTLEGROUND_LEADER",
+	"CHAT_MSG_BN_CONVERSATION",
+	"CHAT_MSG_BN_WHISPER",
+	"CHAT_MSG_BN_WHISPER_INFORM",
+	"CHAT_MSG_CHANNEL",
+	"CHAT_MSG_CHANNEL_JOIN",
+	"CHAT_MSG_CHANNEL_LEAVE",
+	"CHAT_MSG_CHANNEL_LIST",
+	"CHAT_MSG_CHANNEL_NOTICE",
+	"CHAT_MSG_CHANNEL_NOTICE_USER",
+	"CHAT_MSG_COMMUNITIES_CHANNEL",
+	"CHAT_MSG_DND",
+	"CHAT_MSG_EMOTE",
+	"CHAT_MSG_GUILD",
+	"CHAT_MSG_GUILD_ACHIEVEMENT",
+	"CHAT_MSG_IGNORED",
+	"CHAT_MSG_INSTANCE_CHAT",
+	"CHAT_MSG_INSTANCE_CHAT_LEADER",
+	"CHAT_MSG_LOOT",
+	"CHAT_MSG_MONSTER_EMOTE",
+	"CHAT_MSG_MONSTER_PARTY",
+	"CHAT_MSG_MONSTER_SAY",
+	"CHAT_MSG_MONSTER_WHISPER",
+	"CHAT_MSG_MONSTER_YELL",
+	"CHAT_MSG_OFFICER",
+	"CHAT_MSG_OPENING",
+	"CHAT_MSG_PARTY",
+	"CHAT_MSG_PARTY_LEADER",
+	"CHAT_MSG_RAID",
+	"CHAT_MSG_RAID_BOSS_EMOTE",
+	"CHAT_MSG_RAID_BOSS_WHISPER",
+	"CHAT_MSG_RAID_LEADER",
+	"CHAT_MSG_RAID_WARNING",
+	"CHAT_MSG_RESTRICTED",
+	"CHAT_MSG_SAY",
+	"CHAT_MSG_SKILL",
+	"CHAT_MSG_SYSTEM",
+	"CHAT_MSG_TARGETICONS",
+	"CHAT_MSG_TEXT_EMOTE",
+	"CHAT_MSG_WHISPER",
+	"CHAT_MSG_WHISPER_INFORM",
+	"CHAT_MSG_YELL",
+}
+
 local defaults = {
 	profile = {
 		enabled = false,
@@ -64,6 +116,10 @@ local defaults = {
 		fadeOpacity = 0,
 		urls = true,
 		copyButton = true,
+		hideButton = true,
+		autoHide = 0,
+		history = true,
+		fontSize = 0,
 		timestamps = "%H:%M ",
 	},
 }
@@ -129,6 +185,7 @@ function Chat:OnInitialize()
 	self.knownFrames = 0
 	self.urlLinks = 0
 	self.urlFilterOn = false
+	self.chatActivityEvents = {}
 
 	local driver = CreateFrame("Frame")
 	driver:Hide()
@@ -138,9 +195,117 @@ function Chat:OnInitialize()
 	self.driver = driver
 end
 
+function Chat:RegisterChatActivityEvents()
+	for _, event in ipairs(self.chatActivityEvents) do
+		self:UnregisterEvent(event)
+	end
+	wipe(self.chatActivityEvents)
+	for _, event in ipairs(CHAT_ACTIVITY_EVENTS) do
+		if pcall(self.RegisterEvent, self, event, "OnChatActivity") then
+			table.insert(self.chatActivityEvents, event)
+		end
+	end
+end
+
+function Chat:UnregisterChatActivityEvents()
+	for _, event in ipairs(self.chatActivityEvents) do
+		self:UnregisterEvent(event)
+	end
+	wipe(self.chatActivityEvents)
+end
+
+function Chat:ApplyHiddenState(skin, hidden, byAuto)
+	skin.hidden = hidden == true
+	skin.hiddenByAuto = skin.hidden and byAuto == true or false
+	local alpha = skin.hidden and 0 or 1
+	local mouse = not skin.hidden
+	skin.frame:SetAlpha(alpha)
+	skin.frame:EnableMouse(mouse)
+	if skin.tab then
+		skin.tab:SetAlpha(alpha)
+		skin.tab:EnableMouse(mouse)
+	end
+	if skin.buttonFrame then
+		skin.buttonFrame:SetAlpha(alpha)
+		skin.buttonFrame:EnableMouse(mouse)
+	end
+	if skin.hide then
+		skin.hide.icon:SetTexture(ns.Media:Icon(skin.hidden and "open" or "close"))
+	end
+	self:SetSkinAlpha(skin, skin.alpha)
+end
+
+function Chat:ToggleHidden(skin)
+	self:ApplyHiddenState(skin, not skin.hidden, false)
+	skin.idle = 0
+end
+
+function Chat:ShowHiddenChats(autoOnly)
+	for _, skin in pairs(self.skins) do
+		if skin.hidden and (not autoOnly or skin.hiddenByAuto) then
+			self:ApplyHiddenState(skin, false)
+		end
+		skin.idle = 0
+	end
+end
+
+function Chat:ApplyEditBoxHistory(skin, restore)
+	local eb = skin.editBox
+	if not eb then
+		return
+	end
+	if not restore and self.db.profile.history then
+		if not skin.historySaved then
+			skin.historySaved = {
+				alt = eb.GetAltArrowKeyMode and eb:GetAltArrowKeyMode(),
+				lines = eb.GetHistoryLines and eb:GetHistoryLines(),
+			}
+		end
+		eb:SetAltArrowKeyMode(false)
+		eb:SetHistoryLines(5)
+		return
+	end
+	if skin.historySaved then
+		if skin.historySaved.alt ~= nil then
+			eb:SetAltArrowKeyMode(skin.historySaved.alt)
+		end
+		if skin.historySaved.lines ~= nil then
+			eb:SetHistoryLines(skin.historySaved.lines)
+		end
+	end
+end
+
+function Chat:ApplyFrameFontSize(skin, restore)
+	local path = ns.Media:FontPath(self.db.profile.font)
+	local _, _, flags = skin.frame:GetFont()
+	local size = restore and 0 or L.ClampFontSize(self.db.profile.fontSize)
+	if size == 0 then
+		size = skin.originalFontSize
+	end
+	if size then
+		skin.frame:SetFont(path, size, flags or "")
+	end
+end
+
+function Chat:AutoHideSeconds()
+	for _, v in ipairs(L.AUTO_HIDE_VALUES) do
+		if self.db.profile.autoHide == v then
+			return v
+		end
+	end
+	return 0
+end
+
+function Chat:OnChatActivity()
+	if self:IsEnabled() and self:AutoHideSeconds() > 0 then
+		self:ShowHiddenChats(true)
+	end
+end
+
 function Chat:OnEnable()
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
 	EventRegistry:RegisterCallback("SetItemRef", self.OnItemRef, self)
+	self:RegisterChatActivityEvents()
 	self:SkinAll()
 	self:Apply()
 	self.driver:Show()
@@ -149,6 +314,7 @@ end
 function Chat:OnDisable()
 	self.driver:Hide()
 	self:SetURLFilter(false)
+	self:UnregisterChatActivityEvents()
 	EventRegistry:UnregisterCallback("SetItemRef", self)
 	for _, skin in pairs(self.skins) do
 		setBoxAlpha(skin.panel, 0)
@@ -156,6 +322,12 @@ function Chat:OnDisable()
 			setBoxAlpha(skin.edit, 0)
 		end
 		skin.copy:Hide()
+		if skin.hide then
+			skin.hide:Hide()
+		end
+		self:ApplyHiddenState(skin, false)
+		self:ApplyEditBoxHistory(skin, true)
+		self:ApplyFrameFontSize(skin, true)
 	end
 	if next(self.skins) then
 		ns.addon:Print("Chat: /reload restores Blizzard's chat style")
@@ -202,8 +374,10 @@ function Chat:Skin(cf)
 		end
 	end
 
-	local skin = { frame = cf, idle = 0, alpha = 1 }
+	local _, originalSize = cf:GetFont()
+	local skin = { frame = cf, idle = 0, alpha = 1, hidden = false, originalFontSize = originalSize }
 	skin.panel = newBox(cf, cf.Background, 0, 0, 0, 0)
+	skin.buttonFrame = _G[name .. "ButtonFrame"]
 
 	local tab = _G[name .. "Tab"]
 	if tab then
@@ -245,24 +419,47 @@ function Chat:Skin(cf)
 	local copy = CreateFrame("Button", nil, cf)
 	copy:SetSize(COPY_SIZE, COPY_SIZE)
 	copy:SetPoint("BOTTOMRIGHT", skin.panel.bg, "TOPRIGHT", 0, 2)
-	local icon = copy:CreateTexture(nil, "ARTWORK")
-	icon:SetAllPoints()
-	icon:SetTexture(ns.Media:Icon("segment"))
-	icon:SetVertexColor(1, 1, 1, 0.7)
+	local copyIcon = copy:CreateTexture(nil, "ARTWORK")
+	copyIcon:SetAllPoints()
+	copyIcon:SetTexture(ns.Media:Icon("segment"))
+	copyIcon:SetVertexColor(1, 1, 1, 0.7)
 	copy:SetScript("OnClick", function()
 		self:ShowCopy(cf)
 	end)
 	copy:SetScript("OnEnter", function(owner)
-		icon:SetVertexColor(1, 1, 1, 1)
+		copyIcon:SetVertexColor(1, 1, 1, 1)
 		GameTooltip:SetOwner(owner, "ANCHOR_TOP")
 		GameTooltip:SetText("Copy chat")
 		GameTooltip:Show()
 	end)
 	copy:SetScript("OnLeave", function()
-		icon:SetVertexColor(1, 1, 1, 0.7)
+		copyIcon:SetVertexColor(1, 1, 1, 0.7)
 		GameTooltip:Hide()
 	end)
 	skin.copy = copy
+
+	local hide = CreateFrame("Button", nil, UIParent)
+	hide:SetSize(HIDE_SIZE, HIDE_SIZE)
+	hide:SetPoint("RIGHT", copy, "LEFT", -2, 0)
+	local hideIcon = hide:CreateTexture(nil, "ARTWORK")
+	hideIcon:SetAllPoints()
+	hideIcon:SetVertexColor(1, 1, 1, 0.7)
+	hide.icon = hideIcon
+	hide:SetScript("OnClick", function()
+		self:ToggleHidden(skin)
+	end)
+	hide:SetScript("OnEnter", function(owner)
+		hideIcon:SetVertexColor(1, 1, 1, 1)
+		GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+		GameTooltip:SetText(skin.hidden and "Show chat" or "Hide chat")
+		GameTooltip:Show()
+	end)
+	hide:SetScript("OnLeave", function()
+		hideIcon:SetVertexColor(1, 1, 1, 0.7)
+		GameTooltip:Hide()
+	end)
+	skin.hide = hide
+	self:ApplyHiddenState(skin, false)
 
 	self.skins[cf] = skin
 	ns.Debug:Log("Chat", "skin", name)
@@ -287,9 +484,17 @@ function Chat:ApplySkin(skin)
 		end
 	end
 	self:SetSkinAlpha(skin, skin.alpha)
+	self:ApplyEditBoxHistory(skin)
+	self:ApplyFrameFontSize(skin)
+	self:ApplyHiddenState(skin, skin.hidden)
+	if skin.hide then
+		skin.hide:SetShown(p.hideButton)
+	end
 end
 
 function Chat:Apply()
+	self.db.profile.fontSize = L.ClampFontSize(self.db.profile.fontSize)
+	self.db.profile.autoHide = self:AutoHideSeconds()
 	for _, skin in pairs(self.skins) do
 		self:ApplySkin(skin)
 	end
@@ -313,6 +518,11 @@ function Chat:SetSkinAlpha(skin, alpha)
 	setBoxAlpha(skin.panel, alpha)
 	skin.copy:SetAlpha(alpha)
 	skin.copy:SetShown(self.db.profile.copyButton and alpha > 0.05)
+	if skin.hide then
+		local hideAlpha = skin.hidden and 1 or alpha
+		skin.hide:SetAlpha(hideAlpha)
+		skin.hide:SetShown(self.db.profile.hideButton and (skin.hidden or hideAlpha > 0.05))
+	end
 end
 
 function Chat:IsActive(skin)
@@ -336,10 +546,18 @@ function Chat:Tick(elapsed)
 	end
 	local p = self.db.profile
 	local low = p.fadeOpacity / 100
+	local autoHide = self:AutoHideSeconds()
 	local fading = false
 	for cf, skin in pairs(self.skins) do
 		if cf:IsVisible() then
-			skin.idle = self:IsActive(skin) and 0 or skin.idle + idleElapsed
+			local active = self:IsActive(skin)
+			if active and skin.hiddenByAuto then
+				self:ApplyHiddenState(skin, false)
+			end
+			skin.idle = active and 0 or skin.idle + idleElapsed
+			if L.AutoHideDue(autoHide, skin.idle) and not skin.hidden then
+				self:ApplyHiddenState(skin, true, true)
+			end
 			local target = L.FadeTarget(p.fade, skin.idle, FADE_DELAY, low)
 			if skin.alpha ~= target then
 				skin.alpha = L.Approach(skin.alpha, target, elapsed * FADE_RATE)
@@ -444,6 +662,24 @@ function Chat:ShowCopy(cf)
 	ns.Debug:Log("Chat", "copy", #lines, skipped)
 end
 
+function Chat:BindingToggleChat()
+	if not self:IsEnabled() then
+		ns.addon:Print("Chat module is off")
+		return
+	end
+	local hide = false
+	for _, skin in pairs(self.skins) do
+		if not skin.hidden then
+			hide = true
+			break
+		end
+	end
+	for _, skin in pairs(self.skins) do
+		self:ApplyHiddenState(skin, hide, false)
+		skin.idle = 0
+	end
+end
+
 function Chat:GetOptions()
 	local chat = self
 	local function get(key)
@@ -478,6 +714,9 @@ function Chat:GetOptions()
 		return not chat.db.profile.fade
 	end
 
+	local autoHideValues =
+		{ [0] = "Never", [10] = "10 seconds", [20] = "20 seconds", [30] = "30 seconds", [60] = "1 minute" }
+
 	return {
 		type = "group",
 		name = "Chat",
@@ -486,7 +725,6 @@ function Chat:GetOptions()
 			font = {
 				type = "select",
 				name = "Font",
-				desc = "The size stays the one set per chat window in Blizzard's tab menu",
 				order = 2,
 				dialogControl = "LSM30_Font",
 				values = function()
@@ -495,22 +733,46 @@ function Chat:GetOptions()
 				get = get("font"),
 				set = set("font"),
 			},
-			bgOpacity = range("bgOpacity", "Background opacity", 3),
+			fontSize = {
+				type = "range",
+				name = "Font size",
+				desc = "0 uses Blizzard's per-window size",
+				order = 3,
+				min = 0,
+				max = 24,
+				step = 1,
+				get = get("fontSize"),
+				set = function(_, value)
+					chat.db.profile.fontSize = L.ClampFontSize(value)
+					chat:Refresh()
+				end,
+			},
+			bgOpacity = range("bgOpacity", "Background opacity", 4),
 			fade = toggle(
 				"fade",
 				"Fade when idle",
-				4,
+				5,
 				"Fades the background and copy button while the mouse is away and you are not typing"
 			),
 			fadeOpacity = fadeOpacity,
 			urls = toggle("urls", "Clickable links", 6, "Turns web addresses in chat into links you can copy"),
 			copyButton = toggle("copyButton", "Copy button", 7, "Also available as /mui copy"),
+			hideButton = toggle("hideButton", "Hide button", 8, "Button beside copy to hide or show chat"),
+			autoHide = {
+				type = "select",
+				name = "Hide chat after",
+				order = 9,
+				values = autoHideValues,
+				get = get("autoHide"),
+				set = set("autoHide"),
+			},
+			history = toggle("history", "Edit history", 10, "Arrow keys cycle your recent chat inputs"),
 			timestamps = {
 				type = "select",
 				name = "Timestamps",
 				desc = "Time shown before each new chat line. Game setting leaves Blizzard's own choice alone; "
 					.. "turning Chat off keeps the last format.",
-				order = 8,
+				order = 11,
 				values = L.TimestampValues(),
 				get = get("timestamps"),
 				set = set("timestamps"),
@@ -530,6 +792,7 @@ function Chat:GetDebugChecks()
 					["ChatFrameUtil.RemoveMessageEventFilter"] = ChatFrameUtil
 						and ChatFrameUtil.RemoveMessageEventFilter,
 					["EventRegistry.RegisterCallback"] = EventRegistry and EventRegistry.RegisterCallback,
+					UIParent = UIParent,
 					CHAT_FRAMES = CHAT_FRAMES,
 					CHAT_FRAME_TEXTURES = CHAT_FRAME_TEXTURES,
 				}) do

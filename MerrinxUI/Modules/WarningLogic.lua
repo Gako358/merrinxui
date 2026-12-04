@@ -161,6 +161,38 @@ function L.Preview(warnings, profile)
 	return out
 end
 
+function L.LowestDurability(slots)
+	if type(slots) ~= "table" then
+		return nil
+	end
+	local lowest
+	for _, slot in ipairs(slots) do
+		if type(slot) == "table" then
+			local cur = tonumber(slot.cur)
+			local max = tonumber(slot.max)
+			if cur and max and max > 0 then
+				local pct = (cur / max) * 100
+				lowest = lowest and math.min(lowest, pct) or pct
+			end
+		end
+	end
+	return lowest
+end
+
+function L.DurabilityCheck(lowestPct, threshold, armed)
+	if type(lowestPct) ~= "number" then
+		return false, armed
+	end
+	threshold = tonumber(threshold) or 20
+	if lowestPct <= threshold and armed then
+		return true, false
+	end
+	if lowestPct > threshold + 5 then
+		return false, true
+	end
+	return false, armed
+end
+
 function L.Format(warning, count)
 	return "Low " .. warning.name:lower() .. ": " .. count
 end

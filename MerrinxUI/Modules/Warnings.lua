@@ -10,6 +10,8 @@ local defaults = {
 		enabled = true,
 		font = FontLogic.GLOBAL,
 		fontSize = 16,
+		durability = true,
+		durabilityPct = 20,
 		warnings = {},
 		thresholds = {},
 		position = { point = "CENTER", x = 0, y = 200 },
@@ -38,6 +40,9 @@ function Warnings:OnInitialize()
 	self.itemIds = L.ItemIds(self.warnings)
 	self.active = {}
 	self.activeKeys = {}
+	self.durabilityArmed = true
+	self.durabilityActive = false
+	self.durabilityNow = nil
 
 	local frame = CreateFrame("Frame", addonName .. "Warnings", UIParent)
 	frame:SetSize(120, 24)
@@ -59,6 +64,7 @@ function Warnings:OnEnable()
 	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "Update")
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombat")
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", "OnCombat")
+	self:RegisterEvent("UPDATE_INVENTORY_DURABILITY", "OnDurability")
 	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", "Render")
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
 	self.inCombat = InCombatLockdown() == true
@@ -70,6 +76,36 @@ end
 function Warnings:OnCombat(event)
 	self.inCombat = event == "PLAYER_REGEN_DISABLED"
 	self:Update()
+end
+
+function Warnings:DurabilitySlots()
+	local slots = {}
+	for slot = 1, 19 do
+		local cur, max = GetInventoryItemDurability(slot)
+		slots[#slots + 1] = { cur = cur, max = max }
+	end
+	return slots
+end
+
+function Warnings:EvaluateDurability()
+	if self.db.profile.durability ~= true then
+		self.durabilityActive = false
+		self.durabilityNow = nil
+		return
+	end
+	local pct = L.LowestDurability(self:DurabilitySlots())
+	self.durabilityNow = pct
+	self.durabilityActive = type(pct) == "number" and pct <= self.db.profile.durabilityPct
+	local show, armed = L.DurabilityCheck(pct, self.db.profile.durabilityPct, self.durabilityArmed)
+	self.durabilityArmed = armed
+	if show and type(PlaySound) == "function" and type(SOUNDKIT) == "table" and SOUNDKIT.RAID_WARNING then
+		PlaySound(SOUNDKIT.RAID_WARNING, "Master")
+	end
+end
+
+function Warnings:OnDurability()
+	self:EvaluateDurability()
+	self:Render()
 end
 
 function Warnings:OnDisable()
@@ -151,6 +187,7 @@ function Warnings:Update()
 	end
 
 	self.active = active
+	self:EvaluateDurability()
 	self:Render()
 end
 
@@ -168,7 +205,7 @@ function Warnings:Render()
 	end
 
 	local list = self:Shown()
-	if #list == 0 then
+	if #list == 0 and not self.durabilityActive then
 		self.frame:Hide()
 		return
 	end
@@ -176,6 +213,9 @@ function Warnings:Render()
 	local lines = {}
 	for _, entry in ipairs(list) do
 		lines[#lines + 1] = L.Format(entry.warning, entry.count)
+	end
+	if self.durabilityActive and type(self.durabilityNow) == "number" then
+		lines[#lines + 1] = string.format("Durability %d%%", math.floor(self.durabilityNow + 0.5))
 	end
 	self.text:SetText(table.concat(lines, "\n"))
 	self.text:SetTextColor(1, 0.3, 0.25)
@@ -229,6 +269,26 @@ function Warnings:GetTabOptions()
 			step = 1,
 			get = get("fontSize"),
 			set = set("fontSize"),
+		},
+		durability = {
+			type = "toggle",
+			name = "Durability warning",
+			order = 4,
+			get = get("durability"),
+			set = set("durability"),
+		},
+		durabilityPct = {
+			type = "range",
+			name = "Durability below",
+			order = 5,
+			min = 1,
+			max = 100,
+			step = 1,
+			get = get("durabilityPct"),
+			set = set("durabilityPct"),
+			disabled = function()
+				return w.db.profile.durability ~= true
+			end,
 		},
 		warningsHeader = { type = "header", name = "Warnings", order = 10 },
 	}
@@ -298,6 +358,8 @@ function Warnings:GetDebugChecks()
 				for name, fn in pairs({
 					GetInventoryItemID = GetInventoryItemID,
 					GetInventoryItemCount = GetInventoryItemCount,
+					GetInventoryItemDurability = GetInventoryItemDurability,
+					PlaySound = PlaySound,
 					["C_Item.GetItemInfoInstant"] = C_Item and C_Item.GetItemInfoInstant,
 					["C_Item.GetItemCount"] = C_Item and C_Item.GetItemCount,
 				}) do
@@ -353,7 +415,7 @@ function Warnings:GetDebugChecks()
 				end
 				local list = self:Shown()
 				local shown = self.frame:IsShown()
-				local expected = #list > 0
+				local expected = #list > 0 or self.durabilityActive
 				return (shown == expected) and "PASS" or "FAIL", shown, #list
 			end,
 		},

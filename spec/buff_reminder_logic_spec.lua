@@ -48,6 +48,18 @@ describe("BuffReminderLogic", function()
 		assert.are.same({ "ok", 500 }, { L.Status({ duration = 600, expirationTime = 600 }, 100, 60) })
 	end)
 
+	it("TrackingStatus returns missing, ok or nil", function()
+		assert.are.equal("missing", L.TrackingStatus(nil, { 2580 }))
+		assert.are.equal("ok", L.TrackingStatus(2580, { 2580 }))
+		assert.are.equal(nil, L.TrackingStatus(nil, {}))
+	end)
+
+	it("WeaponStatus returns missing, low and ok", function()
+		assert.are.same({ "missing", 0 }, { L.WeaponStatus(false) })
+		assert.are.same({ "low", 60 }, { L.WeaponStatus(true, 60000, 180) })
+		assert.are.same({ "ok", 600 }, { L.WeaponStatus(true, 600000, 180) })
+	end)
+
 	it("Best prefers ok, then the longest remaining time", function()
 		assert.are.same({ "ok", nil }, { L.Best({ { "missing", 0 }, { "ok", nil } }) })
 		assert.are.same({ "low", 40 }, { L.Best({ { "low", 10 }, { "low", 40 }, { "missing", 0 } }) })

@@ -306,6 +306,18 @@ describe("WarningLogic", function()
 		assert.are.equal(120, active[1].count)
 	end)
 
+	it("DurabilityCheck arms and triggers with hysteresis", function()
+		assert.are.same({ true, false }, { L.DurabilityCheck(18, 20, true) })
+		assert.are.same({ false, false }, { L.DurabilityCheck(18, 20, false) })
+		assert.are.same({ false, false }, { L.DurabilityCheck(24, 20, false) })
+		assert.are.same({ false, true }, { L.DurabilityCheck(26, 20, false) })
+		assert.are.same({ false, true }, { L.DurabilityCheck(nil, 20, true) })
+	end)
+
+	it("LowestDurability returns the lowest durability percent", function()
+		assert.are.equal(20, L.LowestDurability({ { cur = 10, max = 50 }, { cur = 40, max = 40 }, { max = 0 } }))
+	end)
+
 	it("S17: Preview returns every enabled entry at its threshold", function()
 		local A = findKey(L.ForClass("HUNTER"), "arrows")
 		local preview =

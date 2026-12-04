@@ -11,6 +11,7 @@ describe("debug coverage", function()
 			or path:find("Logic%.lua$") ~= nil
 			or path:find("^MerrinxUI/Modules/ProfessionData/") ~= nil
 			or path:find("^MerrinxUI/Modules/SpellTrainingData/") ~= nil
+			or path:find("^MerrinxUI/Modules/QoLData/") ~= nil
 	end
 
 	local function readFile(path)

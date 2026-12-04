@@ -14,6 +14,9 @@ local defaults = {
 		enabled = true,
 		lowMinutes = 3,
 		hideInCombat = true,
+		flash = true,
+		snoozeButton = true,
+		snoozeMinutes = 15,
 		iconSize = 36,
 		font = FontLogic.GLOBAL,
 		fontSize = 12,
@@ -61,9 +64,56 @@ local function readLine(line)
 end
 
 local function spellName(id)
+	if type(id) ~= "number" then
+		return nil
+	end
 	local name = C_Spell.GetSpellName(id)
 	if type(name) == "string" and not issecretvalue(name) then
 		return name
+	end
+	return nil
+end
+
+local function activeTrackingSpellId(knownIds)
+	if type(knownIds) ~= "table" or #knownIds == 0 then
+		return nil
+	end
+	local minimap = type(C_Minimap) == "table" and C_Minimap or nil
+	if minimap and type(minimap.GetNumTrackingTypes) == "function" and type(minimap.GetTrackingInfo) == "function" then
+		local ok, count = pcall(minimap.GetNumTrackingTypes)
+		if ok and type(count) == "number" then
+			for i = 1, count do
+				local okInfo, a, _, c = pcall(minimap.GetTrackingInfo, i)
+				if okInfo then
+					local name, active, spellId = a, c, nil
+					if type(a) == "table" then
+						name, active, spellId = a.name, a.active, a.spellID
+					end
+					if active == true then
+						if type(spellId) == "number" then
+							return spellId
+						end
+						if type(name) == "string" then
+							for _, id in ipairs(knownIds) do
+								if spellName(id) == name then
+									return id
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	if type(GetTrackingTexture) == "function" then
+		local ok, texture = pcall(GetTrackingTexture)
+		if ok and texture ~= nil then
+			for _, id in ipairs(knownIds) do
+				if C_Spell.GetSpellTexture(id) == texture then
+					return id
+				end
+			end
+		end
 	end
 	return nil
 end
@@ -86,12 +136,22 @@ function BuffReminders:OnInitialize()
 	local _, class = UnitClass("player")
 	self.class = class
 	self.buffs = L.ForClass(class)
+	self.extras = L.Extras(class)
+	self.entries = {}
+	for _, buff in ipairs(self.buffs) do
+		self.entries[#self.entries + 1] = buff
+	end
+	for _, extra in ipairs(self.extras) do
+		self.entries[#self.entries + 1] = extra
+	end
 	self.known = {}
+	self.extraKnown = {}
 	self.states = {}
 	self.announced = {}
 	self.remaining = {}
 	self.icons = {}
 	self.clicks = {}
+	self.snoozes = {}
 	self.clicksPending = false
 	self.reads = 0
 	self.unreadable = 0
@@ -152,19 +212,32 @@ function BuffReminders:OnMediaChanged(_, mediatype, key)
 end
 
 function BuffReminders:OnSpellsChanged()
-	for _, buff in ipairs(self.buffs) do
-		self.known[buff.key] = L.Known(buff, isKnown)
+	for _, entry in ipairs(self.entries) do
+		if entry.kind == "tracking" then
+			local knownIds = {}
+			for _, line in ipairs(entry.lines) do
+				if isKnown(line[1]) then
+					knownIds[#knownIds + 1] = line[1]
+				end
+			end
+			self.extraKnown[entry.key] = knownIds
+			self.known[entry.key] = #knownIds > 0
+		elseif entry.kind == "weaponEnchant" then
+			self.known[entry.key] = true
+		else
+			self.known[entry.key] = L.Known(entry, isKnown)
+		end
 	end
 	self:Layout()
 	self:Update()
 end
 
-function BuffReminders:Watched(buff)
-	local on = self.db.profile.buffs[buff.key]
+function BuffReminders:Watched(entry)
+	local on = self.db.profile.buffs[entry.key]
 	if on == nil then
-		on = not buff.off
+		on = entry.off ~= true
 	end
-	return on and self.known[buff.key] == true
+	return on and self.known[entry.key] == true
 end
 
 function BuffReminders:Update()
@@ -178,37 +251,50 @@ function BuffReminders:Update()
 	local now = GetTime()
 	local low = self.db.profile.lowMinutes * 60
 	local states = {}
-	for _, buff in ipairs(self.buffs) do
-		if self:Watched(buff) then
-			local lineStates = {}
-			local readable = true
-			for lineIndex, line in ipairs(buff.lines) do
-				local aura = readLine(line)
-				if aura == false then
-					readable = false
-					break
+	for _, entry in ipairs(self.entries) do
+		if self:Watched(entry) and not L.Snoozed(self.snoozes, entry.key, now) then
+			if entry.kind == "tracking" then
+				states[entry.key] =
+					L.TrackingStatus(activeTrackingSpellId(self.extraKnown[entry.key]), self.extraKnown[entry.key])
+				self.remaining[entry.key] = nil
+			elseif entry.kind == "weaponEnchant" then
+				local hasMH, mhMs, _, _, hasOH, ohMs = false, 0, nil, nil, false, 0
+				if type(GetWeaponEnchantInfo) == "function" then
+					hasMH, mhMs, _, _, hasOH, ohMs = GetWeaponEnchantInfo()
 				end
-				if
-					type(aura) == "table"
-					and not issecretvalue(aura.isFromPlayerOrPlayerPet)
-					and aura.isFromPlayerOrPlayerPet == true
-				then
-					self.db.char.castLine[buff.key] = lineIndex
-				end
-				lineStates[#lineStates + 1] = { L.Status(aura, now, low) }
-			end
-			self.reads = self.reads + 1
-			if readable then
-				states[buff.key], self.remaining[buff.key] = L.Best(lineStates)
+				local has = hasMH == true or hasOH == true
+				local ms = math.max(tonumber(mhMs) or 0, tonumber(ohMs) or 0)
+				states[entry.key], self.remaining[entry.key] = L.WeaponStatus(has, ms, low)
 			else
-				self.unreadable = self.unreadable + 1
-				states[buff.key] = self.states[buff.key]
+				local lineStates = {}
+				local readable = true
+				for lineIndex, line in ipairs(entry.lines) do
+					local aura = readLine(line)
+					if aura == false then
+						readable = false
+						break
+					end
+					if
+						type(aura) == "table"
+						and not issecretvalue(aura.isFromPlayerOrPlayerPet)
+						and aura.isFromPlayerOrPlayerPet == true
+					then
+						self.db.char.castLine[entry.key] = lineIndex
+					end
+					lineStates[#lineStates + 1] = { L.Status(aura, now, low) }
+				end
+				self.reads = self.reads + 1
+				if readable then
+					states[entry.key], self.remaining[entry.key] = L.Best(lineStates)
+				else
+					self.unreadable = self.unreadable + 1
+					states[entry.key] = self.states[entry.key]
+				end
 			end
 		end
 	end
 
 	self.states = states
-	-- Alerts compare against what was last on screen, so a buff that dropped while hidden alerts once it shows.
 	if not self:Hidden() then
 		local alerts = L.Alerts(self.announced, states)
 		self.announced = states
@@ -225,9 +311,46 @@ function BuffReminders:Build()
 	frame:SetSize(1, 1)
 	frame:Hide()
 	self.frame = frame
+	self.snoozeAll = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	self.snoozeAll:SetSize(22, 18)
+	self.snoozeAll:SetText("Zz")
+	self.snoozeAll:SetScript("OnClick", function()
+		self:SnoozeShown()
+	end)
 	ns.Mover:Register(frame, "Buff Reminders", function()
 		return self.db.profile.position
 	end)
+end
+
+function BuffReminders:SnoozeShown()
+	local now = GetTime()
+	local untilAt = now + (self.db.profile.snoozeMinutes * 60)
+	for _, entry in ipairs(self:Shown()) do
+		if self.states[entry.key] == "missing" or self.states[entry.key] == "low" then
+			self.snoozes[entry.key] = untilAt
+		end
+	end
+	self:Update()
+end
+
+function BuffReminders:UpdateFlash(now)
+	local pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(now * 5))
+	local flashing = false
+	for _, icon in ipairs(self.icons) do
+		if icon:IsShown() and self.db.profile.flash and icon.state == "missing" then
+			icon:SetAlpha(pulse)
+			flashing = true
+		else
+			icon:SetAlpha(1)
+		end
+	end
+	if flashing then
+		self.frame:SetScript("OnUpdate", function()
+			self:UpdateFlash(GetTime())
+		end)
+	else
+		self.frame:SetScript("OnUpdate", nil)
+	end
 end
 
 function BuffReminders:Icon(i)
@@ -270,10 +393,15 @@ end
 function BuffReminders:Shown()
 	local list = {}
 	local preview = ns.Mover:IsUnlocked()
-	for _, buff in ipairs(self.buffs) do
-		local state = self.states[buff.key]
-		if self:Watched(buff) and (preview or state == "missing" or state == "low") then
-			list[#list + 1] = buff
+	local now = GetTime()
+	for _, entry in ipairs(self.entries) do
+		local state = self.states[entry.key]
+		if
+			self:Watched(entry)
+			and (preview or not L.Snoozed(self.snoozes, entry.key, now))
+			and (preview or state == "missing" or state == "low")
+		then
+			list[#list + 1] = entry
 		end
 	end
 	return list, preview
@@ -300,17 +428,19 @@ function BuffReminders:Render()
 		return
 	end
 	local size = self.db.profile.iconSize
-	for i, buff in ipairs(list) do
+	for i, entry in ipairs(list) do
 		local icon = self:Icon(i)
-		local id = self:CastSpell(buff)
+		local id = self:CastSpell(entry)
 		icon.spellID = id
+		icon.buffKey = entry.key
 		icon.castName = spellName(id)
-		icon.texture:SetTexture(C_Spell.GetSpellTexture(id) or FALLBACK_TEXTURE)
+		icon.texture:SetTexture((type(id) == "number" and C_Spell.GetSpellTexture(id)) or FALLBACK_TEXTURE)
 		icon:ClearAllPoints()
 		icon:SetPoint("LEFT", self.frame, "LEFT", (i - 1) * (size + SPACING), 0)
-		local state = self.states[buff.key]
+		local state = self.states[entry.key]
+		icon.state = state
 		if state == "low" then
-			icon.text:SetText(L.FormatTime(self.remaining[buff.key]))
+			icon.text:SetText(L.FormatTime(self.remaining[entry.key]))
 			icon.text:SetTextColor(1, 0.82, 0)
 			icon.texture:SetDesaturated(false)
 		elseif state == "missing" or not preview then
@@ -327,13 +457,28 @@ function BuffReminders:Render()
 		self.icons[i]:Hide()
 	end
 	self.frame:SetWidth(#list * size + (#list - 1) * SPACING)
+	if self.db.profile.snoozeButton and not preview then
+		self.snoozeAll:ClearAllPoints()
+		self.snoozeAll:SetPoint("LEFT", self.frame, "RIGHT", SPACING, 0)
+		self.snoozeAll:Show()
+	else
+		self.snoozeAll:Hide()
+	end
 	self.frame:Show()
+	self:UpdateFlash(GetTime())
 	self:QueueClicks()
 end
 
-function BuffReminders:CastSpell(buff)
-	local i = L.CastLine(buff, isKnown, self.db.char.castLine[buff.key])
-	return buff.lines[i or 1][1]
+function BuffReminders:CastSpell(entry)
+	if entry.kind == "weaponEnchant" then
+		return nil
+	end
+	if entry.kind == "tracking" then
+		local i = L.CastLine(entry, isKnown, self.db.char.castLine[entry.key])
+		return entry.lines[i or 1][1]
+	end
+	local i = L.CastLine(entry, isKnown, self.db.char.castLine[entry.key])
+	return entry.lines[i or 1][1]
 end
 
 function BuffReminders:QueueClicks()
@@ -452,11 +597,26 @@ function BuffReminders:GetTabOptions()
 			set = set("hideInCombat"),
 		},
 		lowMinutes = range("lowMinutes", "Warn when less than (min)", 3, 1, 10, 1),
-		iconSize = range("iconSize", "Icon size", 4, 16, 64, 1),
+		flash = {
+			type = "toggle",
+			name = "Flash missing",
+			order = 4,
+			get = get("flash"),
+			set = set("flash"),
+		},
+		snoozeButton = {
+			type = "toggle",
+			name = "Show snooze button",
+			order = 5,
+			get = get("snoozeButton"),
+			set = set("snoozeButton"),
+		},
+		snoozeMinutes = range("snoozeMinutes", "Snooze minutes", 6, 1, 60, 1),
+		iconSize = range("iconSize", "Icon size", 7, 16, 64, 1),
 		font = {
 			type = "select",
 			name = "Font",
-			order = 5,
+			order = 8,
 			dialogControl = "LSM30_Font",
 			values = function()
 				return ns.Media:Values("font", br.db.profile.font)
@@ -464,11 +624,11 @@ function BuffReminders:GetTabOptions()
 			get = get("font"),
 			set = set("font"),
 		},
-		fontSize = range("fontSize", "Font size", 6, 8, 20, 1),
+		fontSize = range("fontSize", "Font size", 9, 8, 20, 1),
 		sound = {
 			type = "select",
 			name = "Alert sound",
-			order = 7,
+			order = 10,
 			desc = "Plays when a buff goes missing or starts running low",
 			values = function()
 				return ns.Media:SoundValues()
@@ -479,24 +639,24 @@ function BuffReminders:GetTabOptions()
 				ns.Media:PlaySound(value)
 			end,
 		},
-		buffsHeader = { type = "header", name = "Buffs", order = 10 },
+		buffsHeader = { type = "header", name = "Buffs", order = 20 },
 	}
 
-	if #self.buffs == 0 then
-		args.none = { type = "description", order = 11, name = "Your class has no buffs to track." }
+	if #self.entries == 0 then
+		args.none = { type = "description", order = 21, name = "Your class has no buffs to track." }
 	end
-	for i, buff in ipairs(self.buffs) do
-		local id = buff.lines[1][1]
+	for i, buff in ipairs(self.entries) do
+		local id = buff.lines and buff.lines[1][1] or nil
 		args["buff_" .. buff.key] = {
 			type = "toggle",
 			name = function()
-				local name = C_Spell.GetSpellName(id) or buff.key
+				local name = (type(id) == "number" and C_Spell.GetSpellName(id)) or buff.key
 				if br.known[buff.key] == false then
 					return name .. " (not learned)"
 				end
 				return name
 			end,
-			order = 10 + i,
+			order = 20 + i,
 			get = function()
 				local on = br.db.profile.buffs[buff.key]
 				if on == nil then
@@ -526,10 +686,16 @@ function BuffReminders:GetDebugChecks()
 					["C_Spell.GetSpellName"] = C_Spell and C_Spell.GetSpellName,
 					["C_Spell.GetSpellTexture"] = C_Spell and C_Spell.GetSpellTexture,
 					["C_Secrets.ShouldAurasBeSecret"] = C_Secrets and C_Secrets.ShouldAurasBeSecret,
+					GetWeaponEnchantInfo = GetWeaponEnchantInfo,
 					UnitIsDeadOrGhost = UnitIsDeadOrGhost,
 				}) do
 					if type(fn) ~= "function" then
 						table.insert(missing, name)
+					end
+				end
+				if type(C_Minimap) ~= "table" or type(C_Minimap.GetTrackingInfo) ~= "function" then
+					if type(GetTrackingTexture) ~= "function" then
+						table.insert(missing, "tracking API")
 					end
 				end
 				table.sort(missing)

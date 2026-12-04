@@ -138,6 +138,19 @@ function ChatLogic.Approach(current, target, step)
 	return math.max(current - step, target)
 end
 
+ChatLogic.AUTO_HIDE_VALUES = { 0, 10, 20, 30, 60 }
+
+function ChatLogic.AutoHideDue(seconds, idle)
+	return seconds > 0 and idle >= seconds
+end
+
+function ChatLogic.ClampFontSize(v)
+	if v == 0 then
+		return 0
+	end
+	return math.min(24, math.max(8, tonumber(v) or 8))
+end
+
 ChatLogic.TIMESTAMP_GAME = "blizzard"
 ChatLogic.TIMESTAMP_FORMATS = {
 	{ value = "blizzard", label = "Game setting" },

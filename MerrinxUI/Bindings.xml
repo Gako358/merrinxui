@@ -7,4 +7,10 @@
 	<Binding name="MERRINXUI_DM_RESET" category="ADDONS">
 		LibStub("AceAddon-3.0"):GetAddon("MerrinxUI"):GetModule("DamageMeter"):BindingReset()
 	</Binding>
+	<Binding name="MERRINXUI_CHAT_TOGGLE" category="ADDONS">
+		LibStub("AceAddon-3.0"):GetAddon("MerrinxUI"):GetModule("Chat"):BindingToggleChat()
+	</Binding>
+	<Binding name="MERRINXUI_GUILDGAMES" category="ADDONS">
+		LibStub("AceAddon-3.0"):GetAddon("MerrinxUI"):GetModule("GuildGames"):BindingToggle()
+	</Binding>
 </Bindings>

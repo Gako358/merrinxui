@@ -1,0 +1,17 @@
+OneForAll – Forever is by Smoergi and licensed under GPL-3.0-or-later.
+Source: https://github.com/szkane/OneForAll_Forever_zhCN
+Pinned commit: 3a6a28bdd2681b0a2bee769d6687103879ee8c5b
+Version: v6.2.16
+
+MerrinxUI module code is written independently from scratch.
+
+MerrinxUI/Modules/QoLData/LibraryBooks.lua,
+MerrinxUI/Modules/QoLData/FlightPaths.lua,
+MerrinxUI/Modules/QoLData/PetTraining.lua, and
+MerrinxUI/Modules/QoLData/Disenchant.lua
+contain data ported or derived from OneForAll – Forever.
+
+Pet trainer entries come from QuestieDB Forever (GPL-3).
+Flight path entries come from the WoW Forever client database.
+
+The full license text is provided in LICENSE.txt.
