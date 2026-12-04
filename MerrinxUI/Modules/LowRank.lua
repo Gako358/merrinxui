@@ -147,7 +147,6 @@ end
 function LowRank:OnEnable()
 	self:RegisterEvent("PLAYER_LOGIN", "ScheduleScan")
 	self:RegisterEvent("SPELLS_CHANGED", "ScheduleScan")
-	self:RegisterEvent("LEARNED_SPELL_IN_TAB", "ScheduleScan")
 	self:RegisterEvent("ACTIONBAR_SLOT_CHANGED", "ScheduleScan")
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", "OnRegenEnabled")
 	self:ScheduleScan()
@@ -274,7 +273,7 @@ function LowRank:UpdateAll()
 				if type(ClearCursor) == "function" then
 					ClearCursor()
 				end
-				PickupSpell(entry.newID)
+				C_Spell.PickupSpell(entry.newID)
 				PlaceAction(slot)
 				if type(ClearCursor) == "function" then
 					ClearCursor()
@@ -387,19 +386,27 @@ function LowRank:GetDebugChecks()
 			name = "apis",
 			run = function()
 				local missing = {}
-				for name, fn in pairs({
-					GetActionInfo = GetActionInfo,
-					PickupSpell = PickupSpell,
-					PlaceAction = PlaceAction,
-					InCombatLockdown = InCombatLockdown,
-					["C_SpellBook.GetNumSpellBookSkillLines"] = C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines,
-					["C_SpellBook.GetSpellBookSkillLineInfo"] = C_SpellBook and C_SpellBook.GetSpellBookSkillLineInfo,
-					["C_SpellBook.GetSpellBookItemInfo"] = C_SpellBook and C_SpellBook.GetSpellBookItemInfo,
-				}) do
+				local function check(name, fn)
 					if type(fn) ~= "function" then
-						table.insert(missing, name)
+						missing[#missing + 1] = name
 					end
 				end
+				check("GetActionInfo", GetActionInfo)
+				check("C_Spell.PickupSpell", type(C_Spell) == "table" and C_Spell.PickupSpell)
+				check("PlaceAction", PlaceAction)
+				check("InCombatLockdown", InCombatLockdown)
+				check(
+					"C_SpellBook.GetNumSpellBookSkillLines",
+					type(C_SpellBook) == "table" and C_SpellBook.GetNumSpellBookSkillLines
+				)
+				check(
+					"C_SpellBook.GetSpellBookSkillLineInfo",
+					type(C_SpellBook) == "table" and C_SpellBook.GetSpellBookSkillLineInfo
+				)
+				check(
+					"C_SpellBook.GetSpellBookItemInfo",
+					type(C_SpellBook) == "table" and C_SpellBook.GetSpellBookItemInfo
+				)
 				table.sort(missing)
 				if #missing > 0 then
 					return "FAIL", unpack(missing, 1, #missing)

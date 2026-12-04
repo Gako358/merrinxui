@@ -122,7 +122,7 @@ end
 ns.InfoBarElements = {
 	{
 		key = "clock",
-		events = { "MINUTE_CHANGED" },
+		tick = true,
 		text = function()
 			local hour, minute = call(GetGameTime)
 			return L.ClockText(hour or 0, minute or 0, true)
@@ -459,7 +459,7 @@ ns.Debug:RegisterChecks("InfoBarElements", function()
 				check("GetBindLocation", GetBindLocation)
 				check("HasNewMail", HasNewMail)
 				check("ToggleCalendar", ToggleCalendar)
-				check("GetItemCount", _G.GetItemCount)
+				check("C_Item.GetItemCount", type(C_Item) == "table" and C_Item.GetItemCount)
 				check(
 					"C_QuestLog.GetNumQuestLogEntries",
 					type(C_QuestLog) == "table" and C_QuestLog.GetNumQuestLogEntries

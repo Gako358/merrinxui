@@ -38,7 +38,6 @@ function PetTraining:OnEnable()
 	self:RegisterEvent("PLAYER_LOGIN", "OnChanged")
 	self:RegisterEvent("PLAYER_LEVEL_UP", "OnChanged")
 	self:RegisterEvent("SPELLS_CHANGED", "OnChanged")
-	self:RegisterEvent("CRAFT_UPDATE", "OnChanged")
 end
 
 function PetTraining:Refresh()
