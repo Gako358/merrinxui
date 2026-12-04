@@ -3,7 +3,7 @@ local addonName, ns = ...
 local L = ns.MerchantLogic
 
 local GetCoinTextureString = _G.GetCoinTextureString
-local GetItemInfo = _G.GetItemInfo
+local GetItemInfo = C_Item.GetItemInfo
 local CanMerchantRepair = _G.CanMerchantRepair
 local GetRepairAllCost = _G.GetRepairAllCost
 local RepairAllItems = _G.RepairAllItems
