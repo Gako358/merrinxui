@@ -72,7 +72,7 @@ local function withCombatDeferral(key, fn)
 end
 
 local function applyButtonStyle(button, style, iconSize)
-	if not button then
+	if not button or button:IsForbidden() then
 		return
 	end
 
@@ -120,7 +120,7 @@ local function applyContainerStyle(barKey)
 		end
 
 		local label = enchantLabels[barKey] and enchantLabels[barKey][slotInfo.key]
-		if label and state.style and state.style.font and state.style.fontSize then
+		if label and not label:IsForbidden() and state.style and state.style.font and state.style.fontSize then
 			ns.Media:SetFont(label, state.style.font, math.max(8, state.style.fontSize - 2), "OUTLINE")
 		end
 	end
@@ -367,7 +367,7 @@ function Auras.UpdateEnchants(barKey, enchants)
 
 				local enchantID = type(info) == "table" and info.enchantID or nil
 				local label = enchantLabels[barKey] and enchantLabels[barKey][slotInfo.key]
-				if label then
+				if label and not label:IsForbidden() then
 					label:SetText(L.EnchantLabel(cfg, enchantID, issecretvalue))
 				end
 			end
