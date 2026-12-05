@@ -314,11 +314,19 @@ function Flights:Tick()
 	self:RenderBar(elapsed)
 end
 
+function Flights:StopWaiting()
+	if self.waitTicker then
+		self.waitTicker:Cancel()
+		self.waitTicker = nil
+	end
+end
+
 function Flights:StartFlight()
 	if not (self.picked and self:IsEnabled()) then
 		return
 	end
 
+	self:StopWaiting()
 	self.flight = self.picked
 	self.picked = nil
 	self.flight.start = GetTime and GetTime() or 0
@@ -338,6 +346,15 @@ function Flights:OnTakeTaxiNode(slot)
 		return
 	end
 	self.picked = self:ChoiceForSlot(slot)
+	self:StopWaiting()
+	-- UnitOnTaxi is usually still false when PLAYER_CONTROL_LOST fires, so poll until the taxi starts.
+	if self.picked and type(C_Timer) == "table" and api(C_Timer.NewTicker) then
+		self.waitTicker = C_Timer.NewTicker(0.2, function()
+			if api(UnitOnTaxi) and UnitOnTaxi("player") then
+				self:StartFlight()
+			end
+		end, 50)
+	end
 end
 
 function Flights:AppendTooltip(slot)
@@ -443,13 +460,16 @@ function Flights:OnEnable()
 	self:RegisterEvent("PLAYER_CONTROL_GAINED")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
 	self:RegisterEvent("TAXIMAP_OPENED", "HookTooltipSources")
-	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", "RenderBar")
+	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", function()
+		self:RenderBar()
+	end)
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "LayoutBar")
 	self:HookTooltipSources()
 	self:LayoutBar()
 end
 
 function Flights:OnDisable()
+	self:StopWaiting()
 	self.picked = nil
 	self:FinishFlight(true)
 	if self.bar then
@@ -575,7 +595,11 @@ function Flights:GetDebugChecks()
 					return "SKIP", "module disabled"
 				end
 				if not self.flight then
-					return "INFO", "idle", #self.db.global.times
+					local learned = 0
+					for _ in pairs(self.db.global.times) do
+						learned = learned + 1
+					end
+					return "INFO", "idle", learned, self.db.global.factor, self.db.global.pace
 				end
 				return "INFO", self.flight.key, self.flight.est, self.flight.about == true
 			end,
