@@ -13,20 +13,37 @@ L.BUFFS = {
 		{
 			key = "mark",
 			lines = { { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, { 21849, 21850 } },
+			group = true,
+			groupLine = 2,
 		},
-		{ key = "thorns", lines = { { 467, 782, 1075, 8914, 9756, 9910 } } },
+		{ key = "thorns", lines = { { 467, 782, 1075, 8914, 9756, 9910 } }, group = true, groupOff = true },
 		{ key = "omen", lines = { { 16864 } }, off = true },
 	},
 	PRIEST = {
 		{
 			key = "fortitude",
 			lines = { { 1243, 1244, 1245, 2791, 10937, 10938 }, { 21562, 21564 } },
+			group = true,
+			groupLine = 2,
 		},
 		{ key = "innerFire", lines = { { 588, 7128, 602, 1006, 10951, 10952 } } },
-		{ key = "divineSpirit", lines = { { 14752, 14818, 14819, 27841 }, { 27681 } } },
+		{
+			key = "divineSpirit",
+			lines = { { 14752, 14818, 14819, 27841 }, { 27681 } },
+			group = true,
+			groupLine = 2,
+			groupOff = true,
+			manaOnly = true,
+		},
 	},
 	MAGE = {
-		{ key = "intellect", lines = { { 1459, 1460, 1461, 10156, 10157 }, { 23028 } } },
+		{
+			key = "intellect",
+			lines = { { 1459, 1460, 1461, 10156, 10157 }, { 23028 } },
+			group = true,
+			groupLine = 2,
+			manaOnly = true,
+		},
 		{
 			key = "mageArmor",
 			lines = { { 168, 7300, 7301 }, { 7302, 7320, 10219, 10220 }, { 6117, 22782, 22783 } },
@@ -50,6 +67,8 @@ L.BUFFS = {
 				{ 25895 },
 				{ 25890 },
 			},
+			group = true,
+			groupOff = true,
 		},
 	},
 	WARLOCK = {
@@ -210,4 +229,126 @@ function L.Alerts(prev, cur)
 		end
 	end
 	return out
+end
+
+L.MANA_CLASSES =
+	{ DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true, SHAMAN = true, WARLOCK = true }
+
+function L.UsesMana(classFile)
+	return L.MANA_CLASSES[classFile] == true
+end
+
+function L.Applies(buff, classFile)
+	if buff.manaOnly and not L.UsesMana(classFile) then
+		return false
+	end
+	return true
+end
+
+function L.GroupKey(kind, key)
+	return kind .. ":" .. key
+end
+
+function L.GroupEnabled(groupBuffs, buff)
+	local on = nil
+	if type(groupBuffs) == "table" then
+		on = groupBuffs[buff.key]
+	end
+	if on == nil then
+		return not buff.groupOff
+	end
+	return on
+end
+
+function L.GroupBuffs(classSet)
+	local classes = {}
+	for class in pairs(classSet or {}) do
+		classes[#classes + 1] = class
+	end
+	table.sort(classes)
+	local out = {}
+	for _, class in ipairs(classes) do
+		for _, buff in ipairs(L.BUFFS[class] or {}) do
+			if buff.group == true then
+				out[#out + 1] = { class = class, buff = buff }
+			end
+		end
+	end
+	return out
+end
+
+function L.GroupCastLine(buff, isKnown)
+	local index = buff.groupLine
+	local line = index and buff.lines[index]
+	if line and lineKnown(line, isKnown) then
+		return index
+	end
+	return nil
+end
+
+function L.GroupUnits(inRaid, count)
+	local out = {}
+	if type(count) ~= "number" or count <= 0 then
+		return out
+	end
+	if inRaid then
+		for i = 1, count do
+			out[#out + 1] = "raid" .. i
+		end
+	else
+		for i = 1, count - 1 do
+			out[#out + 1] = "party" .. i
+		end
+	end
+	return out
+end
+
+local function firstTarget(members, subgroup)
+	local firstInRange, firstMissing = nil, nil
+	for _, m in ipairs(members) do
+		if m.missing and (subgroup == nil or (m.subgroup or 1) == subgroup) then
+			if firstMissing == nil then
+				firstMissing = m.unit
+			end
+			if m.inRange and firstInRange == nil then
+				firstInRange = m.unit
+			end
+		end
+	end
+	return firstInRange or firstMissing
+end
+
+function L.PickTarget(members, groupCast)
+	local count, names = 0, {}
+	for _, m in ipairs(members) do
+		if m.missing then
+			count = count + 1
+			names[#names + 1] = m.name
+		end
+	end
+	if count == 0 then
+		return 0, nil, {}
+	end
+	if not groupCast then
+		return count, firstTarget(members), names
+	end
+	local counts = {}
+	for _, m in ipairs(members) do
+		if m.missing then
+			local sg = m.subgroup or 1
+			counts[sg] = (counts[sg] or 0) + 1
+		end
+	end
+	local subgroups = {}
+	for sg in pairs(counts) do
+		subgroups[#subgroups + 1] = sg
+	end
+	table.sort(subgroups)
+	local bestSg, bestCount = 1, -1
+	for _, sg in ipairs(subgroups) do
+		if counts[sg] > bestCount then
+			bestSg, bestCount = sg, counts[sg]
+		end
+	end
+	return count, firstTarget(members, bestSg), names
 end

@@ -9,6 +9,8 @@ local FALLBACK_TEXTURE = 134400
 
 local BuffReminders = ns.addon:NewModule("BuffReminders", "AceEvent-3.0")
 
+local GROUP_SCAN_INTERVAL = 3
+
 local defaults = {
 	profile = {
 		enabled = true,
@@ -22,6 +24,10 @@ local defaults = {
 		fontSize = 12,
 		sound = "None",
 		buffs = {},
+		group = true,
+		groupNeed = true,
+		groupGive = true,
+		groupBuffs = {},
 		position = { point = "CENTER", x = 0, y = 120 },
 	},
 	char = {
@@ -47,13 +53,14 @@ local function aurasSecret()
 		and C_Secrets.ShouldAurasBeSecret() == true
 end
 
--- Returns the aura of the line, nil when it is not on the player, or false when it cannot be read.
-local function readLine(line)
+-- Returns the aura of the line, nil when it is not on the unit (player by default), or false
+-- when it cannot be read.
+local function readLine(line, unit)
 	local name = C_Spell.GetSpellName(line[1])
 	if type(name) ~= "string" or issecretvalue(name) then
 		return false
 	end
-	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit or "player", name, "HELPFUL")
 	if not ok or issecretvalue(aura) then
 		return false
 	end
@@ -61,6 +68,44 @@ local function readLine(line)
 		return false
 	end
 	return aura
+end
+
+-- true when every line is absent, false when any line is present, or nil when any line is unreadable.
+local function allLinesAbsent(buff, unit)
+	for _, line in ipairs(buff.lines) do
+		local aura = readLine(line, unit)
+		if aura == false then
+			return nil
+		end
+		if aura ~= nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- The group line index when it is known and usable, or nil otherwise.
+local function groupCastIndex(buff, knownFn)
+	local line = L.GroupCastLine(buff, knownFn)
+	if not line then
+		return nil
+	end
+	local id = buff.lines[line][1]
+	if type(C_Spell) == "table" and type(C_Spell.IsSpellUsable) == "function" then
+		local ok, usable = pcall(C_Spell.IsSpellUsable, id)
+		if not ok or issecretvalue(usable) or usable ~= true then
+			return nil
+		end
+	end
+	return line
+end
+
+local function allClasses()
+	local set = {}
+	for class in pairs(L.BUFFS) do
+		set[class] = true
+	end
+	return set
 end
 
 local function spellName(id)
@@ -122,6 +167,9 @@ local function showTooltip(owner)
 	if owner.spellID then
 		GameTooltip:SetOwner(owner, "ANCHOR_TOP")
 		GameTooltip:SetSpellByID(owner.spellID)
+		if type(owner.groupNames) == "table" and #owner.groupNames > 0 then
+			GameTooltip:AddLine(table.concat(owner.groupNames, ", "))
+		end
 		GameTooltip:Show()
 	end
 end
@@ -155,6 +203,10 @@ function BuffReminders:OnInitialize()
 	self.clicksPending = false
 	self.reads = 0
 	self.unreadable = 0
+	self.groupResults = {}
+	self.groupDirty = true
+	self.lastGroupScan = nil
+	self.groupScanned = 0
 
 	self.events = CreateFrame("Frame")
 	self.events:SetScript("OnEvent", function()
@@ -172,6 +224,7 @@ function BuffReminders:OnEnable()
 	self:RegisterEvent("PLAYER_DEAD", "Update")
 	self:RegisterEvent("PLAYER_ALIVE", "Update")
 	self:RegisterEvent("PLAYER_UNGHOST", "Update")
+	self:RegisterEvent("GROUP_ROSTER_UPDATE", "OnGroupRosterChanged")
 	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", "Render")
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
 	self.ticker = C_Timer.NewTicker(TICK, function()
@@ -240,15 +293,157 @@ function BuffReminders:Watched(entry)
 	return on and self.known[entry.key] == true
 end
 
+function BuffReminders:OnGroupRosterChanged()
+	self.groupDirty = true
+	self:Update()
+end
+
+function BuffReminders:ScanGroup()
+	local inRaid = IsInRaid()
+	local units = L.GroupUnits(inRaid, GetNumGroupMembers())
+	local members = {}
+	local classesPresent = {}
+
+	for i, unit in ipairs(units) do
+		local isPlayerUnit = UnitIsUnit(unit, "player")
+		local connected = UnitIsConnected(unit)
+		local dead = UnitIsDeadOrGhost(unit)
+		local visible = UnitIsVisible(unit)
+		if
+			not issecretvalue(isPlayerUnit)
+			and isPlayerUnit ~= true
+			and not issecretvalue(connected)
+			and connected == true
+			and not issecretvalue(dead)
+			and dead ~= true
+			and not issecretvalue(visible)
+			and visible == true
+		then
+			local name = UnitName(unit)
+			local _, classFile = UnitClass(unit)
+			if
+				type(name) == "string"
+				and not issecretvalue(name)
+				and type(classFile) == "string"
+				and not issecretvalue(classFile)
+			then
+				local subgroup = 1
+				if inRaid then
+					local ok, _, _, sg = pcall(GetRaidRosterInfo, i)
+					if ok and type(sg) == "number" then
+						subgroup = sg
+					end
+				end
+				local inRange = UnitInRange(unit)
+				if type(inRange) ~= "boolean" or issecretvalue(inRange) then
+					inRange = false
+				end
+				members[#members + 1] =
+					{ unit = unit, name = name, class = classFile, subgroup = subgroup, inRange = inRange }
+				classesPresent[classFile] = true
+			end
+		end
+	end
+
+	self.groupScanned = #members
+	local results = {}
+	local p = self.db.profile
+	local myClass = self.class
+
+	if p.groupNeed then
+		local otherClasses = {}
+		for class in pairs(classesPresent) do
+			if class ~= myClass then
+				otherClasses[class] = true
+			end
+		end
+		for _, item in ipairs(L.GroupBuffs(otherClasses)) do
+			local buff = item.buff
+			if L.GroupEnabled(p.groupBuffs, buff) and L.Applies(buff, myClass) then
+				if allLinesAbsent(buff, nil) == true then
+					results[#results + 1] = {
+						key = L.GroupKey("need", buff.key),
+						kind = "group",
+						action = "need",
+						buff = buff,
+						spellID = buff.lines[1][1],
+					}
+				end
+			end
+		end
+	end
+
+	if p.groupGive then
+		for _, buff in ipairs(L.ForClass(myClass)) do
+			if buff.group == true and L.GroupEnabled(p.groupBuffs, buff) and L.Known(buff, isKnown) then
+				local eligible = {}
+				for _, m in ipairs(members) do
+					if L.Applies(buff, m.class) then
+						local missing = allLinesAbsent(buff, m.unit)
+						if missing ~= nil then
+							eligible[#eligible + 1] = {
+								unit = m.unit,
+								name = m.name,
+								missing = missing,
+								inRange = m.inRange,
+								subgroup = m.subgroup,
+							}
+						end
+					end
+				end
+				local groupLine = groupCastIndex(buff, isKnown)
+				local count, unit, names = L.PickTarget(eligible, groupLine ~= nil)
+				if count > 0 then
+					local lineIndex = groupLine or L.CastLine(buff, isKnown, nil)
+					local spellId = buff.lines[lineIndex or 1][1]
+					results[#results + 1] = {
+						key = L.GroupKey("give", buff.key),
+						kind = "group",
+						action = "give",
+						buff = buff,
+						count = count,
+						names = names,
+						unit = unit,
+						spellID = spellId,
+						castName = spellName(spellId),
+					}
+				end
+			end
+		end
+	end
+
+	return results
+end
+
+function BuffReminders:UpdateGroup(now)
+	local p = self.db.profile
+	if not p.group or not IsInGroup() or aurasSecret() then
+		self.groupResults = {}
+		self.groupDirty = true
+		return
+	end
+	if self:Hidden() then
+		return
+	end
+	local floor = self.groupDirty and 1 or GROUP_SCAN_INTERVAL
+	if self.lastGroupScan and (now - self.lastGroupScan) < floor then
+		return
+	end
+	self.lastGroupScan = now
+	self.groupDirty = false
+	self.groupResults = self:ScanGroup()
+end
+
 function BuffReminders:Update()
 	if not self:IsEnabled() then
 		return
 	end
+	local now = GetTime()
+	self:UpdateGroup(now)
 	if aurasSecret() then
 		self:Render()
 		return
 	end
-	local now = GetTime()
 	local low = self.db.profile.lowMinutes * 60
 	local states = {}
 	for _, entry in ipairs(self.entries) do
@@ -326,7 +521,7 @@ function BuffReminders:SnoozeShown()
 	local now = GetTime()
 	local untilAt = now + (self.db.profile.snoozeMinutes * 60)
 	for _, entry in ipairs(self:Shown()) do
-		if self.states[entry.key] == "missing" or self.states[entry.key] == "low" then
+		if entry.kind == "group" or self.states[entry.key] == "missing" or self.states[entry.key] == "low" then
 			self.snoozes[entry.key] = untilAt
 		end
 	end
@@ -404,6 +599,13 @@ function BuffReminders:Shown()
 			list[#list + 1] = entry
 		end
 	end
+	if self.db.profile.group then
+		for _, entry in ipairs(self.groupResults) do
+			if preview or not L.Snoozed(self.snoozes, entry.key, now) then
+				list[#list + 1] = entry
+			end
+		end
+	end
 	return list, preview
 end
 
@@ -430,26 +632,42 @@ function BuffReminders:Render()
 	local size = self.db.profile.iconSize
 	for i, entry in ipairs(list) do
 		local icon = self:Icon(i)
-		local id = self:CastSpell(entry)
-		icon.spellID = id
 		icon.buffKey = entry.key
-		icon.castName = spellName(id)
-		icon.texture:SetTexture((type(id) == "number" and C_Spell.GetSpellTexture(id)) or FALLBACK_TEXTURE)
 		icon:ClearAllPoints()
 		icon:SetPoint("LEFT", self.frame, "LEFT", (i - 1) * (size + SPACING), 0)
-		local state = self.states[entry.key]
-		icon.state = state
-		if state == "low" then
-			icon.text:SetText(L.FormatTime(self.remaining[entry.key]))
-			icon.text:SetTextColor(1, 0.82, 0)
-			icon.texture:SetDesaturated(false)
-		elseif state == "missing" or not preview then
-			icon.text:SetText("Missing")
-			icon.text:SetTextColor(1, 0.3, 0.25)
+		if entry.kind == "group" then
+			icon.spellID = entry.spellID
+			icon.castName = entry.castName
+			icon.clickUnit = entry.action == "give" and entry.unit or nil
+			icon.groupNames = entry.names
+			icon.texture:SetTexture(
+				(type(entry.spellID) == "number" and C_Spell.GetSpellTexture(entry.spellID)) or FALLBACK_TEXTURE
+			)
+			icon.state = "missing"
 			icon.texture:SetDesaturated(true)
+			icon.text:SetText(entry.action == "give" and tostring(entry.count) or "Missing")
+			icon.text:SetTextColor(1, 0.3, 0.25)
 		else
-			icon.text:SetText("")
-			icon.texture:SetDesaturated(false)
+			local id = self:CastSpell(entry)
+			icon.spellID = id
+			icon.castName = spellName(id)
+			icon.clickUnit = "player"
+			icon.groupNames = nil
+			icon.texture:SetTexture((type(id) == "number" and C_Spell.GetSpellTexture(id)) or FALLBACK_TEXTURE)
+			local state = self.states[entry.key]
+			icon.state = state
+			if state == "low" then
+				icon.text:SetText(L.FormatTime(self.remaining[entry.key]))
+				icon.text:SetTextColor(1, 0.82, 0)
+				icon.texture:SetDesaturated(false)
+			elseif state == "missing" or not preview then
+				icon.text:SetText("Missing")
+				icon.text:SetTextColor(1, 0.3, 0.25)
+				icon.texture:SetDesaturated(true)
+			else
+				icon.text:SetText("")
+				icon.texture:SetDesaturated(false)
+			end
 		end
 		icon:Show()
 	end
@@ -496,7 +714,7 @@ function BuffReminders:ClickTarget(i)
 	if not self:IsEnabled() or not self.frame:IsShown() or ns.Mover:IsUnlocked() then
 		return nil
 	end
-	return icon.castName
+	return icon.castName, icon.clickUnit
 end
 
 function BuffReminders:ClickButton(i)
@@ -526,7 +744,7 @@ end
 -- Never anchored to the icons: that would make the insecure icon frame protected too.
 function BuffReminders:ApplyClicks()
 	for i, icon in ipairs(self.icons) do
-		local name = self:ClickTarget(i)
+		local name, unit = self:ClickTarget(i)
 		local x, y = icon:GetCenter()
 		if x == nil or issecretvalue(x) or issecretvalue(y) then
 			name = nil
@@ -536,7 +754,11 @@ function BuffReminders:ApplyClicks()
 			if button:GetAttribute("spell") ~= name then
 				button:SetAttribute("spell", name)
 			end
+			if button:GetAttribute("unit") ~= unit then
+				button:SetAttribute("unit", unit)
+			end
 			button.spellID = icon.spellID
+			button.groupNames = icon.groupNames
 			local ratio = icon:GetEffectiveScale() / button:GetEffectiveScale()
 			button:ClearAllPoints()
 			button:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * ratio, y * ratio)
@@ -671,6 +893,62 @@ function BuffReminders:GetTabOptions()
 		}
 	end
 
+	args.groupHeader = { type = "header", name = "Group", order = 40 }
+	args.group = {
+		type = "toggle",
+		name = "Group buff warnings",
+		order = 41,
+		desc = "Shows missing-buff warnings for your raid or party",
+		get = get("group"),
+		set = function(_, value)
+			br.db.profile.group = value
+			br.groupDirty = true
+			br:Refresh()
+		end,
+	}
+	args.groupNeed = {
+		type = "toggle",
+		name = "Need (buffs others can give you)",
+		order = 42,
+		get = get("groupNeed"),
+		set = function(_, value)
+			br.db.profile.groupNeed = value
+			br.groupDirty = true
+			br:Refresh()
+		end,
+	}
+	args.groupGive = {
+		type = "toggle",
+		name = "Give (buffs you can give others)",
+		order = 43,
+		get = get("groupGive"),
+		set = function(_, value)
+			br.db.profile.groupGive = value
+			br.groupDirty = true
+			br:Refresh()
+		end,
+	}
+	args.groupBuffsHeader = { type = "header", name = "Group buffs", order = 44 }
+	for i, item in ipairs(L.GroupBuffs(allClasses())) do
+		local buff = item.buff
+		local id = buff.lines and buff.lines[1][1] or nil
+		args["groupBuff_" .. buff.key] = {
+			type = "toggle",
+			name = function()
+				return (type(id) == "number" and C_Spell.GetSpellName(id)) or buff.key
+			end,
+			order = 44 + i,
+			get = function()
+				return L.GroupEnabled(br.db.profile.groupBuffs, buff)
+			end,
+			set = function(_, value)
+				br.db.profile.groupBuffs[buff.key] = value
+				br.groupDirty = true
+				br:Refresh()
+			end,
+		}
+	end
+
 	return { type = "group", name = "BuffReminders", args = args }
 end
 
@@ -688,6 +966,8 @@ function BuffReminders:GetDebugChecks()
 					["C_Secrets.ShouldAurasBeSecret"] = C_Secrets and C_Secrets.ShouldAurasBeSecret,
 					GetWeaponEnchantInfo = GetWeaponEnchantInfo,
 					UnitIsDeadOrGhost = UnitIsDeadOrGhost,
+					UnitIsVisible = UnitIsVisible,
+					GetRaidRosterInfo = GetRaidRosterInfo,
 				}) do
 					if type(fn) ~= "function" then
 						table.insert(missing, name)
@@ -699,10 +979,32 @@ function BuffReminders:GetDebugChecks()
 					end
 				end
 				table.sort(missing)
+				local usable = type(C_Spell) == "table" and type(C_Spell.IsSpellUsable) == "function"
+				local info = "C_Spell.IsSpellUsable=" .. tostring(usable)
 				if #missing > 0 then
-					return "FAIL", unpack(missing, 1, #missing)
+					return "FAIL", info, unpack(missing, 1, #missing)
 				end
-				return "PASS"
+				return "PASS", info
+			end,
+		},
+		{
+			name = "group",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				local out = {}
+				for _, entry in ipairs(self.groupResults) do
+					if entry.action == "give" then
+						out[#out + 1] = string.format("%s=%d", entry.key, entry.count)
+					else
+						out[#out + 1] = entry.key .. "=missing"
+					end
+				end
+				if #out == 0 then
+					return "INFO", self.groupScanned, "none"
+				end
+				return "INFO", self.groupScanned, unpack(out, 1, #out)
 			end,
 		},
 		{
