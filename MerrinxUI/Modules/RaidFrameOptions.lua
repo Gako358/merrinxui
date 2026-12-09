@@ -475,9 +475,7 @@ local function layoutTab(module, key, order)
 			name = "Units per column",
 			order = 7,
 			min = 1,
-			max = function()
-				return ns.RaidFrameLogic.MAX_UNITS[key]
-			end,
+			max = ns.RaidFrameLogic.MAX_UNITS[key],
 			step = 1,
 			get = get("unitsPerColumn"),
 			set = set("unitsPerColumn"),

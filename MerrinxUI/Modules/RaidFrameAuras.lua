@@ -120,7 +120,7 @@ local function ensureLuaIcon(parent)
 	overlay:SetAllPoints(icon)
 	overlay:SetFrameLevel(cooldown:GetFrameLevel() + 1)
 
-	local count = overlay:CreateFontString(nil, "OVERLAY")
+	local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
 	count:SetPoint("BOTTOMRIGHT", icon)
 	count:SetWordWrap(false)
 	icon.count = count
@@ -385,7 +385,7 @@ local function initAuraButton(state, button)
 	local overlay = CreateFrame("Frame", nil, button)
 	overlay:SetAllPoints(button)
 	overlay:SetFrameLevel(cooldown:GetFrameLevel() + 1)
-	local count = overlay:CreateFontString(nil, "OVERLAY")
+	local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
 	count:SetPoint("BOTTOMRIGHT", button)
 	count:SetWordWrap(false)
 	if type(button.SetApplicationCount) == "function" then
