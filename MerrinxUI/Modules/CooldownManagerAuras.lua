@@ -355,6 +355,7 @@ function Auras.UpdateEnchants(barKey, enchants)
 	end
 
 	local function runUpdate()
+		local secret = aurasAreSecret()
 		for _, slotInfo in ipairs(L.ENCHANT_SLOTS) do
 			local slot = enchantEnum(slotInfo)
 			if slot ~= nil then
@@ -367,7 +368,7 @@ function Auras.UpdateEnchants(barKey, enchants)
 
 				local enchantID = type(info) == "table" and info.enchantID or nil
 				local label = enchantLabels[barKey] and enchantLabels[barKey][slotInfo.key]
-				if label and not label:IsForbidden() then
+				if label and not secret and not label:IsForbidden() then
 					label:SetText(L.EnchantLabel(cfg, enchantID, issecretvalue))
 				end
 			end
