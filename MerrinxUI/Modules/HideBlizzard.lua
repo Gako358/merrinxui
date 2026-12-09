@@ -16,6 +16,7 @@ local defaults = {
 		castBar = false,
 		swingTimer = false,
 		cooldownViewer = false,
+		raidFrames = false,
 	},
 	global = {
 		meterCVarOwned = false,
@@ -53,6 +54,7 @@ local GROUP_NAMES = {
 	castBar = "Cast Bar",
 	swingTimer = "Swing Timer",
 	cooldownViewer = "Cooldown Manager",
+	raidFrames = "Raid Frames",
 }
 
 function HideBlizzard:OnInitialize()
@@ -128,7 +130,9 @@ function HideBlizzard:ApplyGroup(group)
 			end
 		elseif not self.missingWarned[name] then
 			self.missingWarned[name] = true
-			ns.addon:Print("HideBlizzard: " .. name .. " not found")
+			if not group.lazy then
+				ns.addon:Print("HideBlizzard: " .. name .. " not found")
+			end
 			ns.Debug:Log("HideBlizzard", "missing", name)
 		end
 	end
@@ -217,6 +221,12 @@ function HideBlizzard:GetOptions()
 				"cooldownViewer",
 				10,
 				"Turns off Blizzard's Cooldown Manager (the cooldownViewerEnabled setting)."
+			),
+			raidFrames = groupToggle(
+				"raidFrames",
+				11,
+				"Hides Blizzard's party and raid frames and the raid manager panel. Without MerrinxUI's "
+					.. "RaidFrames enabled, you will have none."
 			),
 		},
 	}

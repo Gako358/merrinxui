@@ -31,6 +31,7 @@ enabled on its own, and they all share one look and one options window.
 | PetTraining    | Pet trainer and skill helper with pet-training data shortcuts (automations off by default) |
 | Professions    | Profession levelling guides                                          |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
+| RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
 | Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, Library, Loot, LowRank, Merchant, MouseCircle, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
@@ -57,6 +58,7 @@ on the world map.
 | =/mui log=                 | Show the debug log                         |
 | =/mui copy=                | Copy chat                                  |
 | =/mui rolls=, =/mui rolls test [n]= | Pin the loot roll window, or preview it with n players |
+| =/mui raid=, =/mui raid test [party/20/40]=, =/mui raid test off= | Open raid frame options, preview a layout, or end the preview |
 | =/mui cheapest=            | Show cheapest known options for vendor-related actions |
 | =/mui thanks=              | Send the configured social thank-you line  |
 | =/mui ranks=               | Show low-rank spell helper output          |

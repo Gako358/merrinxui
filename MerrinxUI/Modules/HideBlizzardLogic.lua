@@ -34,6 +34,12 @@ HideBlizzardLogic.GROUPS = {
 	{ key = "swingTimer", frames = {} },
 	-- Blizzard_CooldownViewer is Edit Mode managed; the cooldownViewerEnabled CVar hides it cleanly.
 	{ key = "cooldownViewer", frames = {} },
+	-- CompactPartyFrame and the raid manager frames are created lazily; suppress the missing-frame print.
+	{
+		key = "raidFrames",
+		frames = { "PartyFrame", "CompactPartyFrame", "CompactRaidFrameManager", "CompactRaidFrameContainer" },
+		lazy = true,
+	},
 }
 
 local VALID_KEYS = {}

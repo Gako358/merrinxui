@@ -28,9 +28,10 @@ describe("HideBlizzardLogic", function()
 			castBar = { "PlayerCastingBarFrame" },
 			swingTimer = {},
 			cooldownViewer = {},
+			raidFrames = { "PartyFrame", "CompactPartyFrame", "CompactRaidFrameManager", "CompactRaidFrameContainer" },
 		}
 
-		it("has exactly the eleven known groups with the planned frame names", function()
+		it("has exactly the twelve known groups with the planned frame names", function()
 			local seen = {}
 			for _, g in ipairs(ns.HideBlizzardLogic.GROUPS) do
 				seen[g.key] = true
@@ -43,7 +44,7 @@ describe("HideBlizzardLogic", function()
 			for _ in pairs(seen) do
 				count = count + 1
 			end
-			assert.are.equal(11, count)
+			assert.are.equal(12, count)
 		end)
 
 		it("unregisters events only for xp, unit frames and the cast bar", function()
@@ -52,6 +53,16 @@ describe("HideBlizzardLogic", function()
 					assert.is_true(g.unregisterEvents)
 				else
 					assert.is_falsy(g.unregisterEvents)
+				end
+			end
+		end)
+
+		it("only raidFrames is lazy", function()
+			for _, g in ipairs(ns.HideBlizzardLogic.GROUPS) do
+				if g.key == "raidFrames" then
+					assert.is_true(g.lazy)
+				else
+					assert.is_falsy(g.lazy)
 				end
 			end
 		end)
@@ -85,6 +96,11 @@ describe("HideBlizzardLogic", function()
 		it("accepts a nil forced table", function()
 			local profile = { enabled = true, micro = true }
 			assert.are.same({ "micro" }, ns.HideBlizzardLogic.Groups(profile, nil))
+		end)
+
+		it("includes raidFrames when enabled", function()
+			local profile = { enabled = true, raidFrames = true }
+			assert.are.same({ "raidFrames" }, ns.HideBlizzardLogic.Groups(profile, nil))
 		end)
 	end)
 

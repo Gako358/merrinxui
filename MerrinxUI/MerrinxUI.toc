@@ -2,7 +2,7 @@
 ## Title: MerrinxUI
 ## Author: merrinx
 ## X-License: GPL-3.0-or-later
-## Version: 1.0.31
+## Version: 1.0.32
 ## X-Curse-Project-ID: 1796160
 ## SavedVariables: MerrinxUIDB
 
@@ -139,3 +139,9 @@ Modules\CooldownManagerIcons.lua
 Modules\CooldownManagerAuras.lua
 Modules\CooldownManagerOptions.lua
 Modules\CooldownManager.lua
+Modules\RaidFrameLogic.lua
+Modules\RaidFrameButtons.lua
+Modules\RaidFrameAuras.lua
+Modules\RaidFramePreview.lua
+Modules\RaidFrameOptions.lua
+Modules\RaidFrames.lua

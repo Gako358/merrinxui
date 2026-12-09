@@ -321,6 +321,11 @@ read_globals = {
 	"GetItemCount",
 	"UpdateUIPanelPositions",
 	"CharacterAmmoSlot",
+	"UnitIsConnected",
+	"UnitIsGhost",
+	"UnitInRange",
+	"GetReadyCheckStatus",
+	"UnitHasIncomingResurrection",
 }
 
 globals = {
