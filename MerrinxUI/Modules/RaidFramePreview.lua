@@ -43,7 +43,7 @@ local function showGroup(layoutKey, count)
 		ns.RaidFrameButtons.ApplyStyle(f, layoutKey)
 		ns.RaidFrameButtons.ShowSample(f, samples[i])
 		if rf.db.profile.auras.dispelHighlight then
-			ns.RaidFrameButtons.SetDispelColor(f, L.DispelColor(samples[i].dispel))
+			ns.RaidFrameButtons.SetDispelColor(f, L.DispelColor(samples[i].dispel, rf.db.profile.auras.dispelColors))
 		else
 			ns.RaidFrameButtons.SetDispelColor(f, nil)
 		end

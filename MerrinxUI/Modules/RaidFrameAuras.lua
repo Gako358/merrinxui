@@ -24,6 +24,7 @@ local probeContainer
 local probeRunning = false
 local lastProbeAttempt = 0
 local auraEngineRunning = false
+local flowMissing = {}
 
 local CONTAINER_METHODS = {
 	"AddAuraGroup",
@@ -54,6 +55,17 @@ local function auraIsSecret()
 end
 
 local secret = auraIsSecret()
+
+local function spellName(id)
+	if type(id) ~= "number" then
+		return nil
+	end
+	local name = C_Spell.GetSpellName(id)
+	if type(name) ~= "string" or issecretvalue(name) then
+		return nil
+	end
+	return name
+end
 
 local function toPlain(list)
 	local out = {}
@@ -99,9 +111,70 @@ local function createBorderEdges(frame, inset)
 	return edges
 end
 
+-- The countdown font string is nil until the cooldown's first SetCooldown call,
+-- so the font is re-applied from setIconVisual on every show too.
+local function applyTimerFont(cooldown, count, p, fontSize)
+	if not p or not fontSize then
+		return
+	end
+	if cooldown then
+		local fs = cooldown:GetCountdownFontString()
+		if fs then
+			ns.Media:SetFont(fs, p.font, fontSize, "OUTLINE")
+		end
+	end
+	if count then
+		ns.Media:SetFont(count, p.font, fontSize, "OUTLINE")
+	end
+end
+
+local function iconOnEnter(icon)
+	local p = profile()
+	if not p or not icon.unit or not icon.auraInstanceID then
+		return
+	end
+	if p.tooltipHideInCombat and InCombatLockdown() then
+		return
+	end
+	GameTooltip_SetDefaultAnchor(GameTooltip, icon)
+	local ok
+	if icon.harmful then
+		ok = pcall(GameTooltip.SetUnitDebuffByAuraInstanceID, GameTooltip, icon.unit, icon.auraInstanceID)
+	else
+		ok = pcall(GameTooltip.SetUnitBuffByAuraInstanceID, GameTooltip, icon.unit, icon.auraInstanceID)
+	end
+	if ok then
+		GameTooltip:Show()
+	end
+end
+
+local function iconOnLeave(icon)
+	if GameTooltip:IsOwned(icon) then
+		GameTooltip:Hide()
+	end
+end
+
+local function applyIconMouse(icon, auraTooltip)
+	if not icon then
+		return
+	end
+	if auraTooltip then
+		if type(icon.SetMouseClickEnabled) == "function" then
+			icon:SetMouseClickEnabled(false)
+		end
+		if type(icon.SetMouseMotionEnabled) == "function" then
+			icon:SetMouseMotionEnabled(true)
+		end
+	else
+		icon:EnableMouse(false)
+	end
+end
+
 local function ensureLuaIcon(parent)
 	local icon = CreateFrame("Frame", nil, parent)
 	icon:EnableMouse(false)
+	icon:SetScript("OnEnter", iconOnEnter)
+	icon:SetScript("OnLeave", iconOnLeave)
 
 	local bg = icon:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints(icon)
@@ -136,7 +209,7 @@ local function ensurePool(pool, parent, size)
 	end
 end
 
-local function setIconVisual(icon, texture, applications, start, duration)
+local function setIconVisual(icon, texture, applications, start, duration, fontSize)
 	icon.texture:SetTexture(texture)
 	if type(applications) == "number" and applications > 1 then
 		icon.count:SetText(applications)
@@ -148,9 +221,10 @@ local function setIconVisual(icon, texture, applications, start, duration)
 	else
 		icon.cooldown:Clear()
 	end
+	applyTimerFont(icon.cooldown, icon.count, profile(), fontSize)
 end
 
-local function applyIcon(icon, record, globalAuras, coloredBorder, isSample)
+local function applyIcon(icon, record, globalAuras, coloredBorder, isSample, fontSize, unit, harmful)
 	if not record then
 		icon:Hide()
 		return
@@ -162,26 +236,59 @@ local function applyIcon(icon, record, globalAuras, coloredBorder, isSample)
 	else
 		start = (record.expirationTime or 0) - (duration or 0)
 	end
-	setIconVisual(icon, record.icon, record.applications, start, duration)
+	setIconVisual(icon, record.icon, record.applications, start, duration, fontSize)
 	if coloredBorder then
 		if globalAuras.dispelIconBorder then
-			local r, g, b = L.DispelColor(record.dispelName)
+			local r, g, b = L.DispelColor(record.dispelName, globalAuras.dispelColors)
 			setEdgeColor(icon.edges, r, g, b)
 		else
 			setEdgeColor(icon.edges, 0, 0, 0)
 		end
 	end
+	icon.unit = unit
+	icon.auraInstanceID = record.auraInstanceID
+	icon.harmful = harmful
 	icon:Show()
 end
 
-local function renderIcons(state, la, globalAuras, debuffs, buffs, center, isSample)
+local function renderIcons(state, la, globalAuras, unit, debuffs, buffs, defensives, center, isSample)
 	for i, icon in ipairs(state.luaIcons.debuffs) do
-		applyIcon(icon, i <= la.debuffMax and debuffs[i] or nil, globalAuras, true, isSample)
+		applyIcon(
+			icon,
+			i <= la.debuffMax and debuffs[i] or nil,
+			globalAuras,
+			true,
+			isSample,
+			la.timerFontSize,
+			unit,
+			true
+		)
 	end
 	for i, icon in ipairs(state.luaIcons.buffs) do
-		applyIcon(icon, i <= la.buffMax and buffs[i] or nil, globalAuras, false, isSample)
+		applyIcon(
+			icon,
+			i <= la.buffMax and buffs[i] or nil,
+			globalAuras,
+			false,
+			isSample,
+			la.timerFontSize,
+			unit,
+			false
+		)
 	end
-	applyIcon(state.luaIcons.center, center, globalAuras, true, isSample)
+	for i, icon in ipairs(state.luaIcons.defensives) do
+		applyIcon(
+			icon,
+			i <= la.defensiveMax and defensives[i] or nil,
+			globalAuras,
+			false,
+			isSample,
+			la.timerFontSize,
+			unit,
+			false
+		)
+	end
+	applyIcon(state.luaIcons.center, center, globalAuras, true, isSample, la.timerFontSize, unit, true)
 end
 
 local function debuffIndex()
@@ -192,10 +299,17 @@ local function debuffIndex()
 	return listCache.debuffs
 end
 
+local function buffList()
+	if not listCache.buffList then
+		local p = profile()
+		listCache.buffList = L.BuffList(L.HEALER_BUFFS, p and p.auras.buffs or {}, spellName)
+	end
+	return listCache.buffList
+end
+
 local function buffIndex()
 	if not listCache.buffs then
-		local p = profile()
-		listCache.buffs = L.Index(p and p.auras.buffs or {}, families())
+		listCache.buffs = L.Index(buffList(), families())
 	end
 	return listCache.buffs
 end
@@ -208,15 +322,87 @@ local function blacklistIndex()
 	return listCache.blacklist
 end
 
+local function blacklistIds()
+	if not listCache.blacklistIds then
+		local p = profile()
+		local mine, any = L.ListIds(p and p.auras.blacklist or {}, families())
+		local ids = {}
+		for id in pairs(mine) do
+			ids[id] = true
+		end
+		for id in pairs(any) do
+			ids[id] = true
+		end
+		listCache.blacklistIds = ids
+	end
+	return listCache.blacklistIds
+end
+
+local function withoutBlacklisted(list)
+	local blacklisted = blacklistIds()
+	local byName = blacklistIndex().names
+	local out = {}
+	for _, e in ipairs(list) do
+		local hiddenByName = type(e.name) == "string" and byName[e.name:lower()]
+		if not (e.id and blacklisted[e.id]) and not hiddenByName then
+			out[#out + 1] = e
+		end
+	end
+	return out
+end
+
 local function buffGroups(max)
 	listCache.buffGroups = listCache.buffGroups or {}
 	local cached = listCache.buffGroups[max]
 	if not cached then
 		local p = profile()
-		cached = L.BuffGroups(p and p.auras.buffs or {}, families(), listSupport, max)
+		cached = L.BuffGroups(withoutBlacklisted(buffList()), families(), listSupport, max, p and p.auras.ownBuffsOnly)
+		for id in pairs(blacklistIds()) do
+			cached.listMine.ids[id] = nil
+			cached.listAny.ids[id] = nil
+		end
+		if next(cached.listMine.ids) == nil then
+			cached.listMine.enabled = false
+		end
+		if next(cached.listAny.ids) == nil then
+			cached.listAny.enabled = false
+		end
 		listCache.buffGroups[max] = cached
 	end
 	return cached
+end
+
+local function defensiveList()
+	if not listCache.defensiveList then
+		local p = profile()
+		listCache.defensiveList = L.BuffList(L.DEFENSIVE_BUFFS, p and p.auras.defensives or {}, spellName)
+	end
+	return listCache.defensiveList
+end
+
+local function defensiveIndex()
+	if not listCache.defensives then
+		listCache.defensives = L.Index(defensiveList(), families())
+	end
+	return listCache.defensives
+end
+
+local function defensiveIds()
+	if not listCache.defensiveIds then
+		local mine, any = L.ListIds(withoutBlacklisted(defensiveList()), families())
+		local ids = {}
+		for id in pairs(mine) do
+			ids[id] = true
+		end
+		for id in pairs(any) do
+			ids[id] = true
+		end
+		for id in pairs(blacklistIds()) do
+			ids[id] = nil
+		end
+		listCache.defensiveIds = ids
+	end
+	return listCache.defensiveIds
 end
 
 local function pcallAuras(unit, filter)
@@ -289,7 +475,18 @@ local function renderReadable(button, unit)
 			list = buffIndex(),
 			blacklist = blacklistIndex(),
 			max = la.buffMax,
-			listActive = #ga.buffs > 0,
+			listActive = true,
+			ownOnly = ga.ownBuffsOnly,
+		})
+	end
+
+	local defensives = {}
+	if la.defensives then
+		defensives = L.SelectBuffs(helpfulPlain, {
+			list = defensiveIndex(),
+			blacklist = blacklistIndex(),
+			max = la.defensiveMax,
+			listActive = true,
 		})
 	end
 
@@ -305,11 +502,11 @@ local function renderReadable(button, unit)
 		end
 		dispelName = L.DispelAura(harmfulPlain, onlyIds)
 	end
-	local r, g, b = L.DispelColor(dispelName)
+	local r, g, b = L.DispelColor(dispelName, ga.dispelColors)
 	Buttons.SetDispelColor(button, r, g, b)
 
 	state.lastDebuffs = debuffs
-	renderIcons(state, la, ga, debuffs, buffs, center, false)
+	renderIcons(state, la, ga, unit, debuffs, buffs, defensives, center, false)
 end
 
 local function flushDirty()
@@ -359,6 +556,41 @@ local function recordButtonApi(button)
 	buttonApi.AddDispelTypeTexture = type(button.AddDispelTypeTexture) == "function"
 end
 
+local function buildDispelColorMap(custom)
+	if type(CreateColor) ~= "function" then
+		return nil
+	end
+	local ok, map = pcall(function()
+		local raw = L.DispelColorMap(custom)
+		local out = {}
+		for name, c in pairs(raw) do
+			out[name] = CreateColor(c.r, c.g, c.b)
+		end
+		return out
+	end)
+	if ok then
+		return map
+	end
+	return nil
+end
+
+local function registerDispelTextures(button, textures, colorMap)
+	local opts = {
+		visualStyle = L.DISPEL_STYLE_CUSTOM,
+		showWhenHarmful = true,
+		showWithoutDispelType = false,
+	}
+	if colorMap then
+		opts.customDispelColorMap = colorMap
+	end
+	local count = 0
+	for _, tex in ipairs(textures) do
+		button:AddDispelTypeTexture(tex, opts)
+		count = count + 1
+	end
+	return count
+end
+
 local function initAuraButton(state, button)
 	if state.buttonMeta[button] then
 		return
@@ -403,14 +635,6 @@ local function initAuraButton(state, button)
 			local edges = {}
 			for _, key in ipairs({ "top", "bottom", "left", "right" }) do
 				edges[key] = holder:CreateTexture(nil, "OVERLAY")
-				local okAdd = pcall(button.AddDispelTypeTexture, button, edges[key], {
-					visualStyle = L.DISPEL_STYLE_CUSTOM,
-					showWhenHarmful = true,
-					showWithoutDispelType = false,
-				})
-				if okAdd then
-					dispelTextureCount = dispelTextureCount + 1
-				end
 			end
 			edges.top:SetPoint("TOPLEFT", button, "TOPLEFT")
 			edges.top:SetPoint("TOPRIGHT", button, "TOPRIGHT")
@@ -425,6 +649,15 @@ local function initAuraButton(state, button)
 			edges.right:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
 			edges.right:SetWidth(L.BORDER)
 			local p = profile()
+			local colorMap = buildDispelColorMap(p and p.auras.dispelColors)
+			local textures = { edges.top, edges.bottom, edges.left, edges.right }
+			local ok, countOrErr = pcall(registerDispelTextures, button, textures, colorMap)
+			if not ok then
+				ok, countOrErr = pcall(registerDispelTextures, button, textures, nil)
+			end
+			if ok then
+				dispelTextureCount = dispelTextureCount + countOrErr
+			end
 			pcall(holder.SetShown, holder, (p and p.auras.dispelIconBorder) == true)
 		end
 	end
@@ -451,30 +684,48 @@ local function initDispelButton(state, content)
 		end
 
 		if type(button.AddDispelTypeTexture) == "function" then
-			local edges = {}
-			for _, key in ipairs({ "top", "bottom", "left", "right" }) do
-				edges[key] = button:CreateTexture(nil, "OVERLAY")
-				local okAdd = pcall(button.AddDispelTypeTexture, button, edges[key], {
-					visualStyle = L.DISPEL_STYLE_CUSTOM,
-					showWhenHarmful = true,
-					showWithoutDispelType = false,
-				})
-				if okAdd then
-					dispelTextureCount = dispelTextureCount + 1
+			local okEdgeHolder, edgeHolder = pcall(CreateFrame, "Frame", nil, button)
+			local okTintHolder, tintHolder = pcall(CreateFrame, "Frame", nil, button)
+			if okEdgeHolder and okTintHolder then
+				edgeHolder:SetAllPoints(button)
+				tintHolder:SetAllPoints(content.health)
+
+				local edges = {}
+				for _, key in ipairs({ "top", "bottom", "left", "right" }) do
+					edges[key] = edgeHolder:CreateTexture(nil, "OVERLAY")
 				end
+				edges.top:SetPoint("TOPLEFT", content, "TOPLEFT", L.BORDER, -L.BORDER)
+				edges.top:SetPoint("TOPRIGHT", content, "TOPRIGHT", -L.BORDER, -L.BORDER)
+				edges.top:SetHeight(L.DISPEL_THICKNESS)
+				edges.bottom:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", L.BORDER, L.BORDER)
+				edges.bottom:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -L.BORDER, L.BORDER)
+				edges.bottom:SetHeight(L.DISPEL_THICKNESS)
+				edges.left:SetPoint("TOPLEFT", content, "TOPLEFT", L.BORDER, -L.BORDER)
+				edges.left:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", L.BORDER, L.BORDER)
+				edges.left:SetWidth(L.DISPEL_THICKNESS)
+				edges.right:SetPoint("TOPRIGHT", content, "TOPRIGHT", -L.BORDER, -L.BORDER)
+				edges.right:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -L.BORDER, L.BORDER)
+				edges.right:SetWidth(L.DISPEL_THICKNESS)
+
+				local tint = tintHolder:CreateTexture(nil, "OVERLAY")
+				tint:SetAllPoints(tintHolder)
+				tint:SetColorTexture(1, 1, 1, 1)
+
+				local textures = { edges.top, edges.bottom, edges.left, edges.right, tint }
+				local p = profile()
+				local colorMap = buildDispelColorMap(p and p.auras.dispelColors)
+				local ok, countOrErr = pcall(registerDispelTextures, button, textures, colorMap)
+				if not ok then
+					ok, countOrErr = pcall(registerDispelTextures, button, textures, nil)
+				end
+				if ok then
+					dispelTextureCount = dispelTextureCount + countOrErr
+				end
+
+				state.dispelEdges = edges
+				state.dispelEdgeHolder = edgeHolder
+				state.dispelTintHolder = tintHolder
 			end
-			edges.top:SetPoint("TOPLEFT", content, "TOPLEFT", L.BORDER, -L.BORDER)
-			edges.top:SetPoint("TOPRIGHT", content, "TOPRIGHT", -L.BORDER, -L.BORDER)
-			edges.top:SetHeight(L.DISPEL_THICKNESS)
-			edges.bottom:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", L.BORDER, L.BORDER)
-			edges.bottom:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -L.BORDER, L.BORDER)
-			edges.bottom:SetHeight(L.DISPEL_THICKNESS)
-			edges.left:SetPoint("TOPLEFT", content, "TOPLEFT", L.BORDER, -L.BORDER)
-			edges.left:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", L.BORDER, L.BORDER)
-			edges.left:SetWidth(L.DISPEL_THICKNESS)
-			edges.right:SetPoint("TOPRIGHT", content, "TOPRIGHT", -L.BORDER, -L.BORDER)
-			edges.right:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -L.BORDER, L.BORDER)
-			edges.right:SetWidth(L.DISPEL_THICKNESS)
 		end
 
 		state.dispelButton = button
@@ -551,6 +802,17 @@ local function buildContainers(state, content)
 	})
 	containers.center:SetPoint("CENTER", content, "CENTER")
 
+	containers.defensives = newContainer(engine)
+	containers.defensives:AddAuraGroup("defensives", L.FILTERS.allBuffs, {
+		maxFrameCount = 1,
+		candidateFilters = { includeSpellIDs = {} },
+		initializeFrame = function(button)
+			initAuraButton(state, button)
+		end,
+	})
+	containers.defensives:SetAuraGroupEnabled("defensives", false)
+	containers.defensives:SetPoint("CENTER", content, "CENTER")
+
 	containers.dispel = newContainer(engine)
 	containers.dispel:AddAuraGroup("dispel", L.FILTERS.dispelAny, {
 		maxFrameCount = 1,
@@ -561,27 +823,45 @@ local function buildContainers(state, content)
 	return containers
 end
 
-local function flowDirectionEnum(direction)
-	if type(AnchorUtil) ~= "table" or type(AnchorUtil.FlowDirection) ~= "table" then
-		return nil
-	end
-	if direction == "LEFT" then
-		return AnchorUtil.FlowDirection.Left
-	end
-	return AnchorUtil.FlowDirection.Right
+local function flowDirectionKey(direction)
+	return direction:sub(1, 1) .. direction:sub(2):lower()
 end
 
-local function applyFlow(container, anchor)
+local function flowDirectionEnum(direction)
+	if type(AnchorUtil) ~= "table" or type(AnchorUtil.FlowDirection) ~= "table" then
+		flowMissing[direction] = true
+		return nil
+	end
+	local value = AnchorUtil.FlowDirection[flowDirectionKey(direction)]
+	if value == nil then
+		flowMissing[direction] = true
+	end
+	return value
+end
+
+local function applyFlow(container, anchor, growth)
 	if type(container.SetFlowLayoutGrowthDirection) ~= "function" then
 		return
 	end
-	local dir = flowDirectionEnum(L.AuraGrowth(anchor))
+	local resolved = L.ResolveGrowth(anchor, growth)
+	local dir = flowDirectionEnum(resolved)
 	if dir ~= nil then
 		pcall(container.SetFlowLayoutGrowthDirection, container, dir, dir)
 	end
 end
 
-local function styleGroupButtons(container, group, size, swipe, durationText, dispelIconBorder, registry)
+local function styleGroupButtons(
+	container,
+	group,
+	size,
+	swipe,
+	durationText,
+	dispelIconBorder,
+	registry,
+	p,
+	fontSize,
+	auraTooltip
+)
 	if not container or type(container.GetAuraGroupFrameCount) ~= "function" then
 		return
 	end
@@ -595,11 +875,20 @@ local function styleGroupButtons(container, group, size, swipe, durationText, di
 			if type(button.SetMouseClickEnabled) == "function" then
 				pcall(button.SetMouseClickEnabled, button, false)
 			end
+			if type(button.SetMouseMotionEnabled) == "function" then
+				pcall(button.SetMouseMotionEnabled, button, auraTooltip)
+			end
+			if type(button.SetTooltipAnchorPoint) == "function" then
+				pcall(button.SetTooltipAnchorPoint, button, "ANCHOR_TOP")
+			end
 			pcall(button.SetSize, button, size, size)
 			local meta = registry[button]
 			if meta and meta.cooldown then
 				pcall(meta.cooldown.SetDrawSwipe, meta.cooldown, swipe)
 				pcall(meta.cooldown.SetHideCountdownNumbers, meta.cooldown, not durationText)
+			end
+			if meta then
+				applyTimerFont(meta.cooldown, meta.count, p, fontSize)
 			end
 			if meta and meta.holder then
 				pcall(meta.holder.SetShown, meta.holder, dispelIconBorder)
@@ -608,11 +897,44 @@ local function styleGroupButtons(container, group, size, swipe, durationText, di
 	end
 end
 
+local function orderContainers(state)
+	local c = state.containers
+	if not c or not c.dispel or not state.engine then
+		return
+	end
+	local base = state.engine:GetFrameLevel()
+	pcall(c.dispel.SetFrameLevel, c.dispel, base)
+	for _, key in ipairs({ "debuffs", "buffs", "center", "defensives" }) do
+		if c[key] then
+			pcall(c[key].SetFrameLevel, c[key], base + 2)
+		end
+	end
+end
+
+local function configureDispelStyle(state, ga)
+	local thickness = tonumber(ga.dispelThickness) or L.DISPEL_THICKNESS
+	if state.dispelEdges then
+		state.dispelEdges.top:SetHeight(thickness)
+		state.dispelEdges.bottom:SetHeight(thickness)
+		state.dispelEdges.left:SetWidth(thickness)
+		state.dispelEdges.right:SetWidth(thickness)
+	end
+	local style = ga.dispelStyle
+	if state.dispelEdgeHolder then
+		state.dispelEdgeHolder:SetShown(style == "border" or style == "both")
+	end
+	if state.dispelTintHolder then
+		state.dispelTintHolder:SetShown(style == "tint" or style == "both")
+		state.dispelTintHolder:SetAlpha((tonumber(ga.dispelTintAlpha) or 0) / 100)
+	end
+end
+
 local function configureContainers(state, la, ga)
+	orderContainers(state)
 	local c = state.containers
 	local content = state.content
 
-	local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET)
+	local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET, la.debuffX, la.debuffY)
 	c.debuffs:ClearAllPoints()
 	c.debuffs:SetPoint(dpoint, content, drelPoint, dx, dy)
 	c.debuffs:SetAuraGroupFilterString("debuffs", L.DebuffFilter(ga.debuffScope))
@@ -623,9 +945,9 @@ local function configureContainers(state, la, ga)
 		elementSpacing = L.AURA_SPACING,
 	})
 	c.debuffs:SetAuraGroupEnabled("debuffs", la.debuffs)
-	applyFlow(c.debuffs, la.debuffAnchor)
+	applyFlow(c.debuffs, la.debuffAnchor, la.debuffGrowth)
 
-	local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET)
+	local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET, la.buffX, la.buffY)
 	c.buffs:ClearAllPoints()
 	c.buffs:SetPoint(bpoint, content, brelPoint, bx, by)
 	local groups = buffGroups(la.buffMax)
@@ -658,9 +980,24 @@ local function configureContainers(state, la, ga)
 	})
 	c.buffs:SetAuraGroupCandidateFilters("listAny", { includeSpellIDs = groups.listAny.ids })
 	c.buffs:SetAuraGroupEnabled("listAny", la.buffs and groups.listAny.enabled)
-	applyFlow(c.buffs, la.buffAnchor)
+	applyFlow(c.buffs, la.buffAnchor, la.buffGrowth)
 
-	local cpoint, crelPoint, cx, cy = L.AuraPoint("CENTER", L.AURA_INSET)
+	local fpoint, frelPoint, fx, fy = L.AuraPoint(la.defensiveAnchor, L.AURA_INSET, la.defensiveX, la.defensiveY)
+	c.defensives:ClearAllPoints()
+	c.defensives:SetPoint(fpoint, content, frelPoint, fx, fy)
+	c.defensives:SetAuraGroupFilterString("defensives", L.FILTERS.allBuffs)
+	c.defensives:SetAuraGroupMaxFrameCount("defensives", la.defensiveMax)
+	c.defensives:SetAuraGroupLayout("defensives", {
+		elementWidth = la.defensiveSize,
+		elementHeight = la.defensiveSize,
+		elementSpacing = L.AURA_SPACING,
+	})
+	local fIds = defensiveIds()
+	c.defensives:SetAuraGroupCandidateFilters("defensives", { includeSpellIDs = fIds })
+	c.defensives:SetAuraGroupEnabled("defensives", la.defensives and listSupport == true and next(fIds) ~= nil)
+	applyFlow(c.defensives, la.defensiveAnchor, la.defensiveGrowth)
+
+	local cpoint, crelPoint, cx, cy = L.AuraPoint(la.centerAnchor, L.AURA_INSET, la.centerX, la.centerY)
 	c.center:ClearAllPoints()
 	c.center:SetPoint(cpoint, content, crelPoint, cx, cy)
 	c.center:SetAuraGroupFilterString("center", L.FILTERS.center)
@@ -676,56 +1013,149 @@ local function configureContainers(state, la, ga)
 	c.dispel:SetAuraGroupMaxFrameCount("dispel", 1)
 	c.dispel:SetAuraGroupLayout("dispel", { elementWidth = 1, elementHeight = 1, elementSpacing = 0 })
 	c.dispel:SetAuraGroupEnabled("dispel", ga.dispelHighlight)
+
+	configureDispelStyle(state, ga)
 end
 
 local function configureEngineButtons(state, la, ga)
 	if not state.containers then
 		return
 	end
-	if auraIsSecret() then
+	if auraIsSecret() or InCombatLockdown() then
 		state.pendingStyle = true
 		return
 	end
 	state.pendingStyle = false
+	local p = profile()
 	local c = state.containers
 	local border = ga.dispelIconBorder
-	styleGroupButtons(c.debuffs, "debuffs", la.debuffSize, la.swipe, la.durationText, border, state.buttonMeta)
-	styleGroupButtons(c.buffs, "category", la.buffSize, la.swipe, la.durationText, border, state.buttonMeta)
-	styleGroupButtons(c.buffs, "listMine", la.buffSize, la.swipe, la.durationText, border, state.buttonMeta)
-	styleGroupButtons(c.buffs, "listAny", la.buffSize, la.swipe, la.durationText, border, state.buttonMeta)
-	styleGroupButtons(c.center, "center", la.centerSize, la.swipe, la.durationText, border, state.buttonMeta)
+	local fontSize = la.timerFontSize
+	local auraTooltip = p and p.auraTooltip and not p.tooltipHideInCombat
+	styleGroupButtons(
+		c.debuffs,
+		"debuffs",
+		la.debuffSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
+	styleGroupButtons(
+		c.buffs,
+		"category",
+		la.buffSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
+	styleGroupButtons(
+		c.buffs,
+		"listMine",
+		la.buffSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
+	styleGroupButtons(
+		c.buffs,
+		"listAny",
+		la.buffSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
+	styleGroupButtons(
+		c.center,
+		"center",
+		la.centerSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
+	styleGroupButtons(
+		c.defensives,
+		"defensives",
+		la.defensiveSize,
+		la.swipe,
+		la.durationText,
+		border,
+		state.buttonMeta,
+		p,
+		fontSize,
+		auraTooltip
+	)
 end
 
 local function configureLuaPool(parent, anchor, luaIcons, la)
 	ensurePool(luaIcons.debuffs, parent, la.debuffMax)
 	ensurePool(luaIcons.buffs, parent, la.buffMax)
+	ensurePool(luaIcons.defensives, parent, la.defensiveMax)
 
-	local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET)
+	local p = profile()
+	local fontSize = la.timerFontSize
+
+	local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET, la.debuffX, la.debuffY)
+	local dgrowth = L.ResolveGrowth(la.debuffAnchor, la.debuffGrowth)
 	for i, icon in ipairs(luaIcons.debuffs) do
-		local ox, oy = L.IconOffset(la.debuffAnchor, i, la.debuffSize, L.AURA_SPACING)
+		local ox, oy = L.GrowthOffset(dgrowth, i, la.debuffSize, L.AURA_SPACING)
 		icon:ClearAllPoints()
 		icon:SetPoint(dpoint, anchor, drelPoint, dx + ox, dy + oy)
 		icon:SetSize(la.debuffSize, la.debuffSize)
 		icon.cooldown:SetDrawSwipe(la.swipe)
 		icon.cooldown:SetHideCountdownNumbers(not la.durationText)
+		applyTimerFont(icon.cooldown, icon.count, p, fontSize)
 	end
 
-	local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET)
+	local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET, la.buffX, la.buffY)
+	local bgrowth = L.ResolveGrowth(la.buffAnchor, la.buffGrowth)
 	for i, icon in ipairs(luaIcons.buffs) do
-		local ox, oy = L.IconOffset(la.buffAnchor, i, la.buffSize, L.AURA_SPACING)
+		local ox, oy = L.GrowthOffset(bgrowth, i, la.buffSize, L.AURA_SPACING)
 		icon:ClearAllPoints()
 		icon:SetPoint(bpoint, anchor, brelPoint, bx + ox, by + oy)
 		icon:SetSize(la.buffSize, la.buffSize)
 		icon.cooldown:SetDrawSwipe(la.swipe)
 		icon.cooldown:SetHideCountdownNumbers(not la.durationText)
+		applyTimerFont(icon.cooldown, icon.count, p, fontSize)
 	end
 
-	local cpoint, crelPoint, cx, cy = L.AuraPoint("CENTER", L.AURA_INSET)
+	local fpoint, frelPoint, fx, fy = L.AuraPoint(la.defensiveAnchor, L.AURA_INSET, la.defensiveX, la.defensiveY)
+	local fgrowth = L.ResolveGrowth(la.defensiveAnchor, la.defensiveGrowth)
+	for i, icon in ipairs(luaIcons.defensives) do
+		local ox, oy = L.GrowthOffset(fgrowth, i, la.defensiveSize, L.AURA_SPACING)
+		icon:ClearAllPoints()
+		icon:SetPoint(fpoint, anchor, frelPoint, fx + ox, fy + oy)
+		icon:SetSize(la.defensiveSize, la.defensiveSize)
+		icon.cooldown:SetDrawSwipe(la.swipe)
+		icon.cooldown:SetHideCountdownNumbers(not la.durationText)
+		applyTimerFont(icon.cooldown, icon.count, p, fontSize)
+	end
+
+	local cpoint, crelPoint, cx, cy = L.AuraPoint(la.centerAnchor, L.AURA_INSET, la.centerX, la.centerY)
 	luaIcons.center:ClearAllPoints()
 	luaIcons.center:SetPoint(cpoint, anchor, crelPoint, cx, cy)
 	luaIcons.center:SetSize(la.centerSize, la.centerSize)
 	luaIcons.center.cooldown:SetDrawSwipe(la.swipe)
 	luaIcons.center.cooldown:SetHideCountdownNumbers(not la.durationText)
+	applyTimerFont(luaIcons.center.cooldown, luaIcons.center.count, p, fontSize)
 end
 
 function Auras.Attach(button)
@@ -758,7 +1188,7 @@ function Auras.Attach(button)
 	state.lua:SetAllPoints(content)
 	state.lua:SetFrameLevel(level)
 
-	state.luaIcons = { debuffs = {}, buffs = {}, center = ensureLuaIcon(state.lua) }
+	state.luaIcons = { debuffs = {}, buffs = {}, defensives = {}, center = ensureLuaIcon(state.lua) }
 
 	local key = button:GetName() or tostring(button)
 	local ok, result = pcall(buildContainers, state, content)
@@ -794,7 +1224,7 @@ function Auras.AttachPreview(frame)
 	end
 	previewStates[frame] = {
 		content = content,
-		luaIcons = { debuffs = {}, buffs = {}, center = ensureLuaIcon(content) },
+		luaIcons = { debuffs = {}, buffs = {}, defensives = {}, center = ensureLuaIcon(content) },
 	}
 end
 
@@ -841,6 +1271,18 @@ function Auras.Configure(button, layoutKey)
 	end
 	configureEngineButtons(state, la, ga)
 	configureLuaPool(state.lua, state.content, state.luaIcons, la)
+
+	local auraTooltip = p.auraTooltip == true
+	applyIconMouse(state.luaIcons.center, auraTooltip)
+	for _, icon in ipairs(state.luaIcons.debuffs) do
+		applyIconMouse(icon, auraTooltip)
+	end
+	for _, icon in ipairs(state.luaIcons.buffs) do
+		applyIconMouse(icon, auraTooltip)
+	end
+	for _, icon in ipairs(state.luaIcons.defensives) do
+		applyIconMouse(icon, auraTooltip)
+	end
 end
 
 function Auras.InvalidateLists()
@@ -996,26 +1438,29 @@ end
 
 local function syncMode()
 	local isSecret = auraIsSecret()
-	if isSecret == secret then
-		return
-	end
-	secret = isSecret
-	for button, state in pairs(states) do
-		state.engine:SetShown(secret)
-		state.lua:SetShown(not secret)
-		if secret and state.containers then
-			for _, container in pairs(state.containers) do
-				pcall(container.UpdateAllAuras, container)
+	if isSecret ~= secret then
+		secret = isSecret
+		for button, state in pairs(states) do
+			state.engine:SetShown(secret)
+			state.lua:SetShown(not secret)
+			if secret and state.containers then
+				for _, container in pairs(state.containers) do
+					pcall(container.UpdateAllAuras, container)
+				end
+				Buttons.SetDispelColor(button, nil)
 			end
-			Buttons.SetDispelColor(button, nil)
+		end
+		if not secret then
+			for unit in pairs(unitButtons) do
+				markDirty(unit)
+			end
+			maybeRunProbe()
 		end
 	end
-	if not secret then
-		for unit in pairs(unitButtons) do
-			markDirty(unit)
-		end
+	-- Combat lockdown can end without a secret-mode transition; retry here so a
+	-- style deferred by configureEngineButtons is not stranded.
+	if not secret and not InCombatLockdown() then
 		applyPendingStyles()
-		maybeRunProbe()
 	end
 end
 
@@ -1092,8 +1537,9 @@ function Auras.ShowSample(frame, layoutKey, sample)
 	configureLuaPool(state.content, state.content, state.luaIcons, cfg.auras)
 	local debuffs = (sample and sample.debuffs) or {}
 	local buffs = (sample and sample.buffs) or {}
+	local defensives = (sample and sample.defensives) or {}
 	local center = sample and sample.center or nil
-	renderIcons(state, cfg.auras, p.auras, debuffs, buffs, center, true)
+	renderIcons(state, cfg.auras, p.auras, nil, debuffs, buffs, defensives, center, true)
 end
 
 function Auras.ClearSample(frame)
@@ -1105,6 +1551,9 @@ function Auras.ClearSample(frame)
 		icon:Hide()
 	end
 	for _, icon in ipairs(state.luaIcons.buffs) do
+		icon:Hide()
+	end
+	for _, icon in ipairs(state.luaIcons.defensives) do
 		icon:Hide()
 	end
 	state.luaIcons.center:Hide()
@@ -1239,6 +1688,39 @@ ns.Debug:RegisterChecks("RaidFrames", function()
 					return "SKIP", "module disabled"
 				end
 				return "INFO", dispelTextureCount
+			end,
+		},
+		{
+			name = "auras curated spells",
+			run = function()
+				local total, failed = 0, {}
+				for _, list in ipairs({ L.HEALER_BUFFS, L.DEFENSIVE_BUFFS }) do
+					for _, id in ipairs(list) do
+						total = total + 1
+						local ok, name = pcall(C_Spell.GetSpellName, id)
+						if not ok or type(name) ~= "string" or name == "" then
+							failed[#failed + 1] = id
+						end
+					end
+				end
+				if #failed == 0 then
+					return "PASS", total
+				end
+				return "FAIL", unpack(failed)
+			end,
+		},
+		{
+			name = "auras flow",
+			run = function()
+				local missing = {}
+				for key in pairs(flowMissing) do
+					missing[#missing + 1] = key
+				end
+				table.sort(missing)
+				if #missing == 0 then
+					return "INFO", "none"
+				end
+				return "INFO", unpack(missing)
 			end,
 		},
 	}

@@ -85,11 +85,12 @@ L.LEADER_TEXTURE = "Interface\\GroupFrame\\UI-Group-LeaderIcon"
 L.ASSIST_TEXTURE = "Interface\\GroupFrame\\UI-Group-AssistantIcon"
 L.SAMPLE_ICONS = {
 	renew = "Interface\\Icons\\Spell_Holy_Renew",
-	fortitude = "Interface\\Icons\\Spell_Holy_WordFortitude",
 	swp = "Interface\\Icons\\Spell_Shadow_ShadowWordPain",
 	poison = "Interface\\Icons\\Spell_Nature_CorrosiveBreath",
 	curse = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
 	boss = "Interface\\Icons\\Spell_Shadow_DeathScream",
+	shield = "Interface\\Icons\\Spell_Holy_PowerWordShield",
+	shieldWall = "Interface\\Icons\\Ability_Warrior_ShieldWall",
 }
 L.BORDER, L.DISPEL_THICKNESS, L.AURA_INSET, L.AURA_SPACING = 1, 2, 2, 1
 L.DISPEL_STYLE_CUSTOM, L.PROBE_ABSENT_SPELL = 4, 1
@@ -97,11 +98,99 @@ L.GROW_VALUES = { vertical = "Vertical", horizontal = "Horizontal" }
 L.SORT_VALUES = { group = "Group", role = "Role", class = "Class", name = "Name" }
 L.ANCHOR_VALUES = {
 	TOPLEFT = "Top left",
+	TOP = "Top",
 	TOPRIGHT = "Top right",
+	LEFT = "Left",
+	CENTER = "Center",
+	RIGHT = "Right",
 	BOTTOMLEFT = "Bottom left",
+	BOTTOM = "Bottom",
 	BOTTOMRIGHT = "Bottom right",
 }
+L.GROWTH_VALUES = { AUTO = "Automatic", RIGHT = "Right", LEFT = "Left", UP = "Up", DOWN = "Down" }
+L.DISPEL_TYPES = { "Magic", "Curse", "Disease", "Poison" }
+L.DISPEL_STYLE_VALUES = { border = "Border", tint = "Health tint", both = "Border and tint" }
 L.SCOPE_VALUES = { all = "All debuffs", raid = "Raid debuffs", dispellable = "Dispellable by me" }
+
+L.HEALER_BUFFS = {
+	139,
+	6074,
+	6075,
+	6076,
+	6077,
+	6078,
+	10927,
+	10928,
+	10929,
+	25315,
+	17,
+	592,
+	600,
+	3747,
+	6065,
+	6066,
+	10898,
+	10899,
+	10900,
+	10901,
+	774,
+	1058,
+	1430,
+	2090,
+	2091,
+	3627,
+	8910,
+	9839,
+	9840,
+	9841,
+	25299,
+	8936,
+	8938,
+	8939,
+	8940,
+	8941,
+	9750,
+	9856,
+	9857,
+	9858,
+	10060,
+	29166,
+	6346,
+	1044,
+	2893,
+	552,
+	7001,
+	27873,
+	27874,
+	14893,
+	15357,
+	15359,
+	16177,
+	16236,
+	16237,
+}
+L.DEFENSIVE_BUFFS = {
+	871,
+	12975,
+	12976,
+	20230,
+	5277,
+	19263,
+	22812,
+	11958,
+	22842,
+	22895,
+	22896,
+	642,
+	1020,
+	498,
+	5573,
+	1022,
+	5599,
+	10278,
+	6940,
+	20729,
+}
 
 local function entryIds(e, families)
 	local byName = type(families) == "table" and families.byName or nil
@@ -261,34 +350,56 @@ function L.BarHeights(height, power, powerHeight)
 	return inner - p - 1, p
 end
 
-function L.AuraPoint(anchor, inset)
+function L.AuraPoint(anchor, inset, x, y)
 	local i = tonumber(inset) or 0
+	local point, relPoint, ox, oy
 	if anchor == "TOPRIGHT" then
-		return "TOPRIGHT", "TOPRIGHT", -i, -i
+		point, relPoint, ox, oy = "TOPRIGHT", "TOPRIGHT", -i, -i
 	elseif anchor == "TOPLEFT" then
-		return "TOPLEFT", "TOPLEFT", i, -i
+		point, relPoint, ox, oy = "TOPLEFT", "TOPLEFT", i, -i
 	elseif anchor == "BOTTOMRIGHT" then
-		return "BOTTOMRIGHT", "BOTTOMRIGHT", -i, i
+		point, relPoint, ox, oy = "BOTTOMRIGHT", "BOTTOMRIGHT", -i, i
+	elseif anchor == "TOP" then
+		point, relPoint, ox, oy = "TOP", "TOP", 0, -i
+	elseif anchor == "BOTTOM" then
+		point, relPoint, ox, oy = "BOTTOM", "BOTTOM", 0, i
+	elseif anchor == "LEFT" then
+		point, relPoint, ox, oy = "LEFT", "LEFT", i, 0
+	elseif anchor == "RIGHT" then
+		point, relPoint, ox, oy = "RIGHT", "RIGHT", -i, 0
 	elseif anchor == "CENTER" then
-		return "CENTER", "CENTER", 0, 0
+		point, relPoint, ox, oy = "CENTER", "CENTER", 0, 0
+	else
+		point, relPoint, ox, oy = "BOTTOMLEFT", "BOTTOMLEFT", i, i
 	end
-	return "BOTTOMLEFT", "BOTTOMLEFT", i, i
+	return point, relPoint, ox + (tonumber(x) or 0), oy + (tonumber(y) or 0)
 end
 
 function L.AuraGrowth(anchor)
-	if anchor == "TOPRIGHT" or anchor == "BOTTOMRIGHT" then
+	if anchor == "TOPRIGHT" or anchor == "RIGHT" or anchor == "BOTTOMRIGHT" then
 		return "LEFT"
 	end
 	return "RIGHT"
 end
 
-function L.IconOffset(anchor, i, size, spacing)
-	local idx = (tonumber(i) or 1) - 1
-	local x = idx * ((tonumber(size) or 0) + (tonumber(spacing) or 0))
-	if anchor == "TOPRIGHT" or anchor == "BOTTOMRIGHT" then
-		x = -x
+function L.ResolveGrowth(anchor, growth)
+	if growth == "RIGHT" or growth == "LEFT" or growth == "UP" or growth == "DOWN" then
+		return growth
 	end
-	return x, 0
+	return L.AuraGrowth(anchor)
+end
+
+function L.GrowthOffset(growth, i, size, spacing)
+	local idx = (tonumber(i) or 1) - 1
+	local s = idx * ((tonumber(size) or 0) + (tonumber(spacing) or 0))
+	if growth == "LEFT" then
+		return -s, 0
+	elseif growth == "UP" then
+		return 0, s
+	elseif growth == "DOWN" then
+		return 0, -s
+	end
+	return s, 0
 end
 
 function L.StatusText(connected, dead, ghost)
@@ -372,12 +483,30 @@ function L.DispelFilter(onlyDispellable)
 	return L.FILTERS.dispelAny
 end
 
-function L.DispelColor(name)
+function L.DispelColor(name, custom)
 	local c = L.DISPEL_COLORS[name]
 	if not c then
 		return nil
 	end
+	local override = type(custom) == "table" and custom[name] or nil
+	if
+		type(override) == "table"
+		and type(override.r) == "number"
+		and type(override.g) == "number"
+		and type(override.b) == "number"
+	then
+		return override.r, override.g, override.b
+	end
 	return c[1], c[2], c[3]
+end
+
+function L.DispelColorMap(custom)
+	local out = {}
+	for _, name in ipairs(L.DISPEL_TYPES) do
+		local r, g, b = L.DispelColor(name, custom)
+		out[name] = { r = r, g = g, b = b }
+	end
+	return out
 end
 
 function L.PlainAura(aura, isSecret)
@@ -523,6 +652,33 @@ function L.EntryValues(list, nameOf)
 	return out
 end
 
+function L.BuffList(builtinIds, userList, nameOf)
+	local out = {}
+	local seen = {}
+
+	local function add(entry)
+		local key = L.EntryKey(entry)
+		if key and not seen[key] then
+			seen[key] = true
+			out[#out + 1] = entry
+		end
+	end
+
+	if type(userList) == "table" then
+		for _, e in ipairs(userList) do
+			add({ id = e.id, name = e.name, mineOnly = e.mineOnly })
+		end
+	end
+
+	if type(builtinIds) == "table" then
+		for _, id in ipairs(builtinIds) do
+			add({ id = id, name = type(nameOf) == "function" and nameOf(id) or nil })
+		end
+	end
+
+	return out
+end
+
 function L.Index(list, families)
 	local ids, names = {}, {}
 	local count = type(list) == "table" and #list or 0
@@ -591,9 +747,18 @@ function L.SplitMax(max, mineCount, anyCount)
 	return mine, any
 end
 
-function L.BuffGroups(list, families, listSupported, max)
+function L.BuffGroups(list, families, listSupported, max, ownOnly)
 	local mine, any, _, mineEntries, anyEntries = L.ListIds(list, families)
 	local m = tonumber(max) or 1
+
+	if ownOnly == true then
+		for id in pairs(any) do
+			mine[id] = true
+		end
+		any = {}
+		mineEntries = mineEntries + anyEntries
+		anyEntries = 0
+	end
 
 	if listSupported ~= true or mineEntries + anyEntries == 0 then
 		return {
@@ -685,6 +850,9 @@ function L.SelectBuffs(auras, ctx)
 				keep = listed and (not mineOnly or aura.isFromPlayerOrPlayerPet == true)
 			else
 				keep = aura.category == true
+			end
+			if keep and ctx.ownOnly == true and aura.isFromPlayerOrPlayerPet ~= true then
+				keep = false
 			end
 			if keep then
 				out[#out + 1] = aura
@@ -814,7 +982,7 @@ end
 function L.SampleAuras(i)
 	local buffs = {
 		{ icon = L.SAMPLE_ICONS.renew, duration = 15, remaining = 9, applications = 0 },
-		{ icon = L.SAMPLE_ICONS.fortitude, duration = 0, remaining = 0, applications = 0 },
+		{ icon = L.SAMPLE_ICONS.shield, duration = 30, remaining = 20, applications = 0 },
 	}
 
 	local debuffs
@@ -837,5 +1005,12 @@ function L.SampleAuras(i)
 		center = { icon = L.SAMPLE_ICONS.boss, duration = 10, remaining = 6, applications = 0, isBossAura = true }
 	end
 
-	return { debuffs = debuffs, buffs = buffs, center = center }
+	local defensives
+	if i == 1 then
+		defensives = { { icon = L.SAMPLE_ICONS.shieldWall, duration = 10, remaining = 7, applications = 0 } }
+	else
+		defensives = {}
+	end
+
+	return { debuffs = debuffs, buffs = buffs, center = center, defensives = defensives }
 end

@@ -184,6 +184,10 @@ function Buttons.Init(button, isPreview)
 		edge:Hide()
 	end
 
+	content.dispelTint = content.health:CreateTexture(nil, "OVERLAY")
+	content.dispelTint:SetAllPoints(content.health)
+	content.dispelTint:Hide()
+
 	local text = CreateFrame("Frame", nil, content)
 	text:SetFrameLevel(content:GetFrameLevel() + 5)
 	text:SetAllPoints(content)
@@ -235,6 +239,24 @@ function Buttons.Init(button, isPreview)
 			Buttons.Update(button)
 		end)
 		tracked[button] = true
+
+		button:HookScript("OnEnter", function()
+			local p = profile()
+			if not p.unitTooltip or not content.unit then
+				return
+			end
+			if p.tooltipHideInCombat and InCombatLockdown() then
+				return
+			end
+			GameTooltip_SetDefaultAnchor(GameTooltip, button)
+			GameTooltip:SetUnit(content.unit)
+			GameTooltip:Show()
+		end)
+		button:HookScript("OnLeave", function()
+			if GameTooltip:IsOwned(button) then
+				GameTooltip:Hide()
+			end
+		end)
 	end
 end
 
@@ -280,6 +302,14 @@ function Buttons.ApplyStyle(button, layoutKey)
 	content.markerEnabled = p.raidMarker
 	content.readyEnabled = p.readyCheck
 	content.rezEnabled = p.resurrect
+
+	local thickness = p.auras.dispelThickness
+	content.dispelEdges[1]:SetHeight(thickness)
+	content.dispelEdges[2]:SetHeight(thickness)
+	content.dispelEdges[3]:SetWidth(thickness)
+	content.dispelEdges[4]:SetWidth(thickness)
+	content.dispelStyle = p.auras.dispelStyle
+	content.dispelTintAlpha = p.auras.dispelTintAlpha
 
 	ns.Media:SetFont(content.name, p.font, p.fontSize, "")
 	content.name:SetShadowOffset(1, -1)
@@ -477,11 +507,24 @@ function Buttons.SetDispelColor(button, r, g, b)
 		for _, edge in ipairs(content.dispelEdges) do
 			edge:Hide()
 		end
+		content.dispelTint:Hide()
 		return
 	end
+
+	local style = content.dispelStyle
+	local showBorder = style == "border" or style == "both"
+	local showTint = style == "tint" or style == "both"
+
 	for _, edge in ipairs(content.dispelEdges) do
 		edge:SetColorTexture(r, g, b)
-		edge:Show()
+		edge:SetShown(showBorder)
+	end
+
+	if showTint then
+		content.dispelTint:SetColorTexture(r, g, b, (content.dispelTintAlpha or 0) / 100)
+		content.dispelTint:Show()
+	else
+		content.dispelTint:Hide()
 	end
 end
 

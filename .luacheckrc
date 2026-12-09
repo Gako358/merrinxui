@@ -326,6 +326,9 @@ read_globals = {
 	"UnitInRange",
 	"GetReadyCheckStatus",
 	"UnitHasIncomingResurrection",
+	"CreateColor",
+	"UnitIsVisible",
+	"GetRaidRosterInfo",
 }
 
 globals = {

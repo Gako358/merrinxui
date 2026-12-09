@@ -53,10 +53,16 @@ local function listStatusText(module)
 		status = "not supported"
 	end
 	local text = "Spell list in combat: " .. status
-	local _, _, unresolved = ns.RaidFrameLogic.ListIds(module.db.profile.auras.buffs, familiesForBuffs())
-	if #unresolved > 0 then
-		text = text .. "\nUnresolved: " .. table.concat(unresolved, ", ")
+	local families = familiesForBuffs()
+	local _, _, unresolvedBuffs = ns.RaidFrameLogic.ListIds(module.db.profile.auras.buffs, families)
+	local _, _, unresolvedDefensives = ns.RaidFrameLogic.ListIds(module.db.profile.auras.defensives, families)
+	if #unresolvedBuffs > 0 then
+		text = text .. "\nUnresolved buffs: " .. table.concat(unresolvedBuffs, ", ")
 	end
+	if #unresolvedDefensives > 0 then
+		text = text .. "\nUnresolved defensives: " .. table.concat(unresolvedDefensives, ", ")
+	end
+	text = text .. "\nWithout list support, in-combat buffs fall back to all your own buffs and defensives are hidden."
 	return text
 end
 
@@ -299,8 +305,39 @@ local function generalTab(module)
 				get = get("soloPlayer"),
 				set = set("soloPlayer"),
 			},
+			unitTooltip = {
+				type = "toggle",
+				name = "Unit tooltip",
+				order = 16,
+				get = get("unitTooltip"),
+				set = set("unitTooltip"),
+			},
+			auraTooltip = {
+				type = "toggle",
+				name = "Aura tooltip",
+				desc = "When enabled, hovering an icon makes it the mouse focus, which breaks @mouseover keybind "
+					.. "casting while over icons.",
+				order = 17,
+				get = get("auraTooltip"),
+				set = set("auraTooltip"),
+			},
+			tooltipHideInCombat = {
+				type = "toggle",
+				name = "Hide tooltips in combat",
+				order = 18,
+				get = get("tooltipHideInCombat"),
+				set = set("tooltipHideInCombat"),
+			},
 		},
 	}
+end
+
+local function anchorValues()
+	return ns.RaidFrameLogic.ANCHOR_VALUES
+end
+
+local function growthValues()
+	return ns.RaidFrameLogic.GROWTH_VALUES
 end
 
 local function layoutAurasGroup(module, key)
@@ -316,16 +353,17 @@ local function layoutAurasGroup(module, key)
 			notifyChange()
 		end
 	end
-	return {
+
+	local debuffsGroup = {
 		type = "group",
-		name = "Auras",
+		name = "Debuffs",
 		inline = true,
-		order = 11,
+		order = 1,
 		args = {
 			debuffs = { type = "toggle", name = "Debuffs", order = 1, get = get("debuffs"), set = set("debuffs") },
 			debuffSize = {
 				type = "range",
-				name = "Debuff size",
+				name = "Size",
 				order = 2,
 				min = 8,
 				max = 40,
@@ -335,7 +373,7 @@ local function layoutAurasGroup(module, key)
 			},
 			debuffMax = {
 				type = "range",
-				name = "Max debuffs",
+				name = "Max",
 				order = 3,
 				min = 1,
 				max = 8,
@@ -345,19 +383,54 @@ local function layoutAurasGroup(module, key)
 			},
 			debuffAnchor = {
 				type = "select",
-				name = "Debuff anchor",
+				name = "Anchor",
 				order = 4,
-				values = function()
-					return ns.RaidFrameLogic.ANCHOR_VALUES
-				end,
+				values = anchorValues,
 				get = get("debuffAnchor"),
 				set = set("debuffAnchor"),
 			},
-			buffs = { type = "toggle", name = "Buffs", order = 5, get = get("buffs"), set = set("buffs") },
+			debuffX = {
+				type = "range",
+				name = "X offset",
+				order = 5,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("debuffX"),
+				set = set("debuffX"),
+			},
+			debuffY = {
+				type = "range",
+				name = "Y offset",
+				order = 6,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("debuffY"),
+				set = set("debuffY"),
+			},
+			debuffGrowth = {
+				type = "select",
+				name = "Growth",
+				order = 7,
+				values = growthValues,
+				get = get("debuffGrowth"),
+				set = set("debuffGrowth"),
+			},
+		},
+	}
+
+	local buffsGroup = {
+		type = "group",
+		name = "Buffs",
+		inline = true,
+		order = 2,
+		args = {
+			buffs = { type = "toggle", name = "Buffs", order = 1, get = get("buffs"), set = set("buffs") },
 			buffSize = {
 				type = "range",
-				name = "Buff size",
-				order = 6,
+				name = "Size",
+				order = 2,
 				min = 8,
 				max = 40,
 				step = 1,
@@ -366,8 +439,8 @@ local function layoutAurasGroup(module, key)
 			},
 			buffMax = {
 				type = "range",
-				name = "Max buffs",
-				order = 7,
+				name = "Max",
+				order = 3,
 				min = 1,
 				max = 8,
 				step = 1,
@@ -376,33 +449,201 @@ local function layoutAurasGroup(module, key)
 			},
 			buffAnchor = {
 				type = "select",
-				name = "Buff anchor",
-				order = 8,
-				values = function()
-					return ns.RaidFrameLogic.ANCHOR_VALUES
-				end,
+				name = "Anchor",
+				order = 4,
+				values = anchorValues,
 				get = get("buffAnchor"),
 				set = set("buffAnchor"),
 			},
-			center = { type = "toggle", name = "Center icon", order = 9, get = get("center"), set = set("center") },
+			buffX = {
+				type = "range",
+				name = "X offset",
+				order = 5,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("buffX"),
+				set = set("buffX"),
+			},
+			buffY = {
+				type = "range",
+				name = "Y offset",
+				order = 6,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("buffY"),
+				set = set("buffY"),
+			},
+			buffGrowth = {
+				type = "select",
+				name = "Growth",
+				order = 7,
+				values = growthValues,
+				get = get("buffGrowth"),
+				set = set("buffGrowth"),
+			},
+		},
+	}
+
+	local defensivesGroup = {
+		type = "group",
+		name = "Defensives",
+		inline = true,
+		order = 3,
+		args = {
+			defensives = {
+				type = "toggle",
+				name = "Defensives",
+				order = 1,
+				get = get("defensives"),
+				set = set("defensives"),
+			},
+			defensiveSize = {
+				type = "range",
+				name = "Size",
+				order = 2,
+				min = 8,
+				max = 40,
+				step = 1,
+				get = get("defensiveSize"),
+				set = set("defensiveSize"),
+			},
+			defensiveMax = {
+				type = "range",
+				name = "Max",
+				order = 3,
+				min = 1,
+				max = 4,
+				step = 1,
+				get = get("defensiveMax"),
+				set = set("defensiveMax"),
+			},
+			defensiveAnchor = {
+				type = "select",
+				name = "Anchor",
+				order = 4,
+				values = anchorValues,
+				get = get("defensiveAnchor"),
+				set = set("defensiveAnchor"),
+			},
+			defensiveX = {
+				type = "range",
+				name = "X offset",
+				order = 5,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("defensiveX"),
+				set = set("defensiveX"),
+			},
+			defensiveY = {
+				type = "range",
+				name = "Y offset",
+				order = 6,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("defensiveY"),
+				set = set("defensiveY"),
+			},
+			defensiveGrowth = {
+				type = "select",
+				name = "Growth",
+				order = 7,
+				values = growthValues,
+				get = get("defensiveGrowth"),
+				set = set("defensiveGrowth"),
+			},
+		},
+	}
+
+	local centerGroup = {
+		type = "group",
+		name = "Centre",
+		inline = true,
+		order = 4,
+		args = {
+			center = { type = "toggle", name = "Center icon", order = 1, get = get("center"), set = set("center") },
 			centerSize = {
 				type = "range",
-				name = "Center icon size",
-				order = 10,
+				name = "Size",
+				order = 2,
 				min = 10,
 				max = 48,
 				step = 1,
 				get = get("centerSize"),
 				set = set("centerSize"),
 			},
-			swipe = { type = "toggle", name = "Cooldown swipe", order = 11, get = get("swipe"), set = set("swipe") },
+			centerAnchor = {
+				type = "select",
+				name = "Anchor",
+				order = 3,
+				values = anchorValues,
+				get = get("centerAnchor"),
+				set = set("centerAnchor"),
+			},
+			centerX = {
+				type = "range",
+				name = "X offset",
+				order = 4,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("centerX"),
+				set = set("centerX"),
+			},
+			centerY = {
+				type = "range",
+				name = "Y offset",
+				order = 5,
+				min = -40,
+				max = 40,
+				step = 1,
+				get = get("centerY"),
+				set = set("centerY"),
+			},
+		},
+	}
+
+	local textGroup = {
+		type = "group",
+		name = "Text",
+		inline = true,
+		order = 5,
+		args = {
+			timerFontSize = {
+				type = "range",
+				name = "Timer font size",
+				order = 1,
+				min = 6,
+				max = 16,
+				step = 1,
+				get = get("timerFontSize"),
+				set = set("timerFontSize"),
+			},
+			swipe = { type = "toggle", name = "Cooldown swipe", order = 2, get = get("swipe"), set = set("swipe") },
 			durationText = {
 				type = "toggle",
 				name = "Duration text",
-				order = 12,
+				order = 3,
 				get = get("durationText"),
 				set = set("durationText"),
 			},
+		},
+	}
+
+	return {
+		type = "group",
+		name = "Auras",
+		inline = true,
+		order = 11,
+		args = {
+			debuffs = debuffsGroup,
+			buffs = buffsGroup,
+			defensives = defensivesGroup,
+			center = centerGroup,
+			text = textGroup,
 		},
 	}
 end
@@ -521,86 +762,183 @@ local function layoutTab(module, key, order)
 end
 
 local function aurasTab(module)
+	local function getAuras(field)
+		return function()
+			return module.db.profile.auras[field]
+		end
+	end
+	local function setAuras(field)
+		return function(_, value)
+			module.db.profile.auras[field] = value
+			module:Refresh()
+			notifyChange()
+		end
+	end
+
+	local dispelColorArgs = {}
+	for i, name in ipairs(ns.RaidFrameLogic.DISPEL_TYPES) do
+		dispelColorArgs["dispelColor" .. name] = {
+			type = "color",
+			name = name .. " colour",
+			desc = "In combat, colour changes apply after /reload.",
+			hasAlpha = false,
+			order = 9 + i * 0.1,
+			get = function()
+				local c = module.db.profile.auras.dispelColors[name]
+				return c.r, c.g, c.b
+			end,
+			set = function(_, r, g, b)
+				local c = module.db.profile.auras.dispelColors[name]
+				c.r, c.g, c.b = r, g, b
+				module:Refresh()
+				notifyChange()
+			end,
+		}
+	end
+	dispelColorArgs.resetColors = {
+		type = "execute",
+		name = "Reset colours",
+		order = 9.5,
+		func = function()
+			for name, c in pairs(ns.RaidFrameLogic.DispelColorMap(nil)) do
+				module.db.profile.auras.dispelColors[name] = { r = c.r, g = c.g, b = c.b }
+			end
+			module:Refresh()
+			notifyChange()
+		end,
+	}
+
+	local buffsGroup = auraListGroup(module, "buffs", "Buffs", 10, true)
+	buffsGroup.args.info = {
+		type = "description",
+		order = 0,
+		name = "Adds to the built-in healer buff list.",
+	}
+
+	local args = {
+		limitation = {
+			type = "description",
+			order = 1,
+			name = "In combat the game hides aura details from addons. Your spell lists, the hide list and "
+				.. "per-spell 'mine only' apply out of combat. In combat, the buff and defensive lists still apply "
+				.. "if the game supports spell lists (status below); the debuff list and the hide list never do, "
+				.. "and the default categories are shown instead.",
+		},
+		debuffScope = {
+			type = "select",
+			name = "Debuff scope",
+			order = 2,
+			values = function()
+				return ns.RaidFrameLogic.SCOPE_VALUES
+			end,
+			get = function()
+				return module.db.profile.auras.debuffScope
+			end,
+			set = function(_, value)
+				module.db.profile.auras.debuffScope = value
+				module:Refresh()
+				notifyChange()
+			end,
+		},
+		dispelHighlight = {
+			type = "toggle",
+			name = "Dispel highlight",
+			order = 3,
+			get = function()
+				return module.db.profile.auras.dispelHighlight
+			end,
+			set = function(_, value)
+				module.db.profile.auras.dispelHighlight = value
+				module:Refresh()
+				notifyChange()
+			end,
+		},
+		dispelIconBorder = {
+			type = "toggle",
+			name = "Dispel icon border",
+			order = 4,
+			get = function()
+				return module.db.profile.auras.dispelIconBorder
+			end,
+			set = function(_, value)
+				module.db.profile.auras.dispelIconBorder = value
+				module:Refresh()
+				notifyChange()
+			end,
+		},
+		onlyDispellable = {
+			type = "toggle",
+			name = "Only dispellable by me",
+			desc = "In combat, 'all types' shows debuffs someone in your group can dispel",
+			order = 5,
+			get = function()
+				return module.db.profile.auras.onlyDispellable
+			end,
+			set = function(_, value)
+				module.db.profile.auras.onlyDispellable = value
+				module:Refresh()
+				notifyChange()
+			end,
+		},
+		ownBuffsOnly = {
+			type = "toggle",
+			name = "Own buffs only",
+			desc = "Only show listed buffs that you cast yourself.",
+			order = 6,
+			get = getAuras("ownBuffsOnly"),
+			set = setAuras("ownBuffsOnly"),
+		},
+		dispelStyle = {
+			type = "select",
+			name = "Dispel style",
+			order = 7,
+			values = function()
+				return ns.RaidFrameLogic.DISPEL_STYLE_VALUES
+			end,
+			get = getAuras("dispelStyle"),
+			set = setAuras("dispelStyle"),
+		},
+		dispelThickness = {
+			type = "range",
+			name = "Dispel border thickness",
+			order = 8,
+			min = 1,
+			max = 6,
+			step = 1,
+			get = getAuras("dispelThickness"),
+			set = setAuras("dispelThickness"),
+		},
+		dispelTintAlpha = {
+			type = "range",
+			name = "Dispel tint alpha",
+			order = 9,
+			min = 5,
+			max = 100,
+			step = 5,
+			get = getAuras("dispelTintAlpha"),
+			set = setAuras("dispelTintAlpha"),
+		},
+		buffs = buffsGroup,
+		debuffs = auraListGroup(module, "debuffs", "Debuffs", 11, false),
+		defensives = auraListGroup(module, "defensives", "Defensives", 12, false),
+		hidden = auraListGroup(module, "blacklist", "Hidden", 13, false),
+		status = {
+			type = "description",
+			order = 20,
+			name = function()
+				return listStatusText(module)
+			end,
+		},
+	}
+	for key, def in pairs(dispelColorArgs) do
+		args[key] = def
+	end
+
 	return {
 		type = "group",
 		name = "Auras",
 		order = TAB_ORDER.auras,
-		args = {
-			limitation = {
-				type = "description",
-				order = 1,
-				name = "In combat the game hides aura details from addons. Your spell lists, the hide list and "
-					.. "per-spell 'mine only' apply out of combat. In combat, the buff list still applies if the "
-					.. "game supports spell lists (status below); the debuff list and the hide list never do, and "
-					.. "the default categories are shown instead.",
-			},
-			debuffScope = {
-				type = "select",
-				name = "Debuff scope",
-				order = 2,
-				values = function()
-					return ns.RaidFrameLogic.SCOPE_VALUES
-				end,
-				get = function()
-					return module.db.profile.auras.debuffScope
-				end,
-				set = function(_, value)
-					module.db.profile.auras.debuffScope = value
-					module:Refresh()
-					notifyChange()
-				end,
-			},
-			dispelHighlight = {
-				type = "toggle",
-				name = "Dispel highlight",
-				order = 3,
-				get = function()
-					return module.db.profile.auras.dispelHighlight
-				end,
-				set = function(_, value)
-					module.db.profile.auras.dispelHighlight = value
-					module:Refresh()
-					notifyChange()
-				end,
-			},
-			dispelIconBorder = {
-				type = "toggle",
-				name = "Dispel icon border",
-				order = 4,
-				get = function()
-					return module.db.profile.auras.dispelIconBorder
-				end,
-				set = function(_, value)
-					module.db.profile.auras.dispelIconBorder = value
-					module:Refresh()
-					notifyChange()
-				end,
-			},
-			onlyDispellable = {
-				type = "toggle",
-				name = "Only dispellable by me",
-				desc = "In combat, 'all types' shows debuffs someone in your group can dispel",
-				order = 5,
-				get = function()
-					return module.db.profile.auras.onlyDispellable
-				end,
-				set = function(_, value)
-					module.db.profile.auras.onlyDispellable = value
-					module:Refresh()
-					notifyChange()
-				end,
-			},
-			buffs = auraListGroup(module, "buffs", "Buffs", 10, true),
-			debuffs = auraListGroup(module, "debuffs", "Debuffs", 11, false),
-			hidden = auraListGroup(module, "blacklist", "Hidden", 12, false),
-			status = {
-				type = "description",
-				order = 20,
-				name = function()
-					return listStatusText(module)
-				end,
-			},
-		},
+		args = args,
 	}
 end
 

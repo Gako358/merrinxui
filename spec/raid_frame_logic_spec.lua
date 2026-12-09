@@ -94,11 +94,12 @@ describe("RaidFrameLogic", function()
 		assert.are.equal("Interface\\GroupFrame\\UI-Group-AssistantIcon", L.ASSIST_TEXTURE)
 		assert.are.same({
 			renew = "Interface\\Icons\\Spell_Holy_Renew",
-			fortitude = "Interface\\Icons\\Spell_Holy_WordFortitude",
 			swp = "Interface\\Icons\\Spell_Shadow_ShadowWordPain",
 			poison = "Interface\\Icons\\Spell_Nature_CorrosiveBreath",
 			curse = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
 			boss = "Interface\\Icons\\Spell_Shadow_DeathScream",
+			shield = "Interface\\Icons\\Spell_Holy_PowerWordShield",
+			shieldWall = "Interface\\Icons\\Ability_Warrior_ShieldWall",
 		}, L.SAMPLE_ICONS)
 		assert.are.equal(1, L.BORDER)
 		assert.are.equal(2, L.DISPEL_THICKNESS)
@@ -110,14 +111,39 @@ describe("RaidFrameLogic", function()
 		assert.are.same({ group = "Group", role = "Role", class = "Class", name = "Name" }, L.SORT_VALUES)
 		assert.are.same({
 			TOPLEFT = "Top left",
+			TOP = "Top",
 			TOPRIGHT = "Top right",
+			LEFT = "Left",
+			CENTER = "Center",
+			RIGHT = "Right",
 			BOTTOMLEFT = "Bottom left",
+			BOTTOM = "Bottom",
 			BOTTOMRIGHT = "Bottom right",
 		}, L.ANCHOR_VALUES)
+		assert.are.same(
+			{ AUTO = "Automatic", RIGHT = "Right", LEFT = "Left", UP = "Up", DOWN = "Down" },
+			L.GROWTH_VALUES
+		)
+		assert.are.same({ "Magic", "Curse", "Disease", "Poison" }, L.DISPEL_TYPES)
+		assert.are.same({ border = "Border", tint = "Health tint", both = "Border and tint" }, L.DISPEL_STYLE_VALUES)
 		assert.are.same(
 			{ all = "All debuffs", raid = "Raid debuffs", dispellable = "Dispellable by me" },
 			L.SCOPE_VALUES
 		)
+	end)
+
+	it("HEALER_BUFFS and DEFENSIVE_BUFFS are disjoint flat arrays of spell IDs", function()
+		local seen = {}
+		for _, id in ipairs(L.HEALER_BUFFS) do
+			assert.are.equal("number", type(id))
+			assert.is_nil(seen[id])
+			seen[id] = true
+		end
+		for _, id in ipairs(L.DEFENSIVE_BUFFS) do
+			assert.are.equal("number", type(id))
+			assert.is_nil(seen[id])
+			seen[id] = true
+		end
 	end)
 
 	it("LayoutForCount maps roster size to layout keys", function()
@@ -317,18 +343,41 @@ describe("RaidFrameLogic", function()
 		assert.are.same({ "BOTTOMLEFT", "BOTTOMLEFT", 2, 2 }, { L.AuraPoint("unknown", 2) })
 	end)
 
+	it("AuraPoint also anchors the 4 edge points and applies the extra x/y offset", function()
+		assert.are.same({ "TOP", "TOP", 0, -2 }, { L.AuraPoint("TOP", 2) })
+		assert.are.same({ "BOTTOM", "BOTTOM", 0, 2 }, { L.AuraPoint("BOTTOM", 2) })
+		assert.are.same({ "LEFT", "LEFT", 2, 0 }, { L.AuraPoint("LEFT", 2) })
+		assert.are.same({ "RIGHT", "RIGHT", -2, 0 }, { L.AuraPoint("RIGHT", 2) })
+		assert.are.same({ "LEFT", "LEFT", 5, 4 }, { L.AuraPoint("LEFT", 2, 3, 4) })
+		assert.are.same({ "TOPRIGHT", "TOPRIGHT", -12, -22 }, { L.AuraPoint("TOPRIGHT", 2, -10, -20) })
+	end)
+
 	it("AuraGrowth flows right from left anchors and left from right anchors", function()
 		assert.are.equal("RIGHT", L.AuraGrowth("BOTTOMLEFT"))
 		assert.are.equal("RIGHT", L.AuraGrowth("TOPLEFT"))
 		assert.are.equal("RIGHT", L.AuraGrowth("CENTER"))
+		assert.are.equal("RIGHT", L.AuraGrowth("TOP"))
+		assert.are.equal("RIGHT", L.AuraGrowth("BOTTOM"))
+		assert.are.equal("RIGHT", L.AuraGrowth("LEFT"))
+		assert.are.equal("LEFT", L.AuraGrowth("RIGHT"))
 		assert.are.equal("LEFT", L.AuraGrowth("TOPRIGHT"))
 		assert.are.equal("LEFT", L.AuraGrowth("BOTTOMRIGHT"))
 	end)
 
-	it("IconOffset steps icons along the growth direction and mirrors for right anchors", function()
-		assert.are.same({ 0, 0 }, { L.IconOffset("BOTTOMLEFT", 1, 16, 1) })
-		assert.are.same({ 34, 0 }, { L.IconOffset("BOTTOMLEFT", 3, 16, 1) })
-		assert.are.same({ -15, 0 }, { L.IconOffset("TOPRIGHT", 2, 14, 1) })
+	it("ResolveGrowth keeps an explicit direction and falls back to AuraGrowth for AUTO", function()
+		assert.are.equal("LEFT", L.ResolveGrowth("TOPRIGHT", "AUTO"))
+		assert.are.equal("RIGHT", L.ResolveGrowth("BOTTOMLEFT", "AUTO"))
+		assert.are.equal("UP", L.ResolveGrowth("TOPRIGHT", "UP"))
+		assert.are.equal("DOWN", L.ResolveGrowth("BOTTOMLEFT", "DOWN"))
+		assert.are.equal("LEFT", L.ResolveGrowth("BOTTOMLEFT", "LEFT"))
+	end)
+
+	it("GrowthOffset steps icons along the resolved growth direction", function()
+		assert.are.same({ 0, 0 }, { L.GrowthOffset("RIGHT", 1, 16, 1) })
+		assert.are.same({ 34, 0 }, { L.GrowthOffset("RIGHT", 3, 16, 1) })
+		assert.are.same({ -15, 0 }, { L.GrowthOffset("LEFT", 2, 14, 1) })
+		assert.are.same({ 0, -34 }, { L.GrowthOffset("DOWN", 3, 16, 1) })
+		assert.are.same({ 0, 15 }, { L.GrowthOffset("UP", 2, 14, 1) })
 	end)
 
 	it("StatusText reports offline, ghost or dead, else nothing", function()
@@ -410,6 +459,31 @@ describe("RaidFrameLogic", function()
 		assert.is_nil(L.DispelColor("None"))
 		assert.is_nil(L.DispelColor("Bleed"))
 		assert.is_nil(L.DispelColor(nil))
+	end)
+
+	it("DispelColor prefers a custom colour when it has numeric r/g/b, else the default", function()
+		local custom = { Magic = { r = 1, g = 0, b = 0 } }
+		assert.are.same({ 1, 0, 0 }, { L.DispelColor("Magic", custom) })
+		assert.are.same({ 0.2, 0.6, 1 }, { L.DispelColor("Magic") })
+		assert.are.same({ 0.6, 0, 1 }, { L.DispelColor("Curse", custom) })
+		assert.is_nil(L.DispelColor("Bleed", custom))
+		assert.are.same({ 0.2, 0.6, 1 }, { L.DispelColor("Magic", { Magic = { r = "x", g = 0, b = 0 } }) })
+	end)
+
+	it("DispelColorMap fills all 4 dispel types with the resolved colour", function()
+		local custom = { Magic = { r = 1, g = 0, b = 0 } }
+		assert.are.same({
+			Magic = { r = 1, g = 0, b = 0 },
+			Curse = { r = 0.6, g = 0, b = 1 },
+			Disease = { r = 0.6, g = 0.4, b = 0 },
+			Poison = { r = 0, g = 0.6, b = 0 },
+		}, L.DispelColorMap(custom))
+		assert.are.same({
+			Magic = { r = 0.2, g = 0.6, b = 1 },
+			Curse = { r = 0.6, g = 0, b = 1 },
+			Disease = { r = 0.6, g = 0.4, b = 0 },
+			Poison = { r = 0, g = 0.6, b = 0 },
+		}, L.DispelColorMap(nil))
 	end)
 
 	it("PlainAura strips secret fields and coerces secret booleans to false", function()
@@ -539,6 +613,24 @@ describe("RaidFrameLogic", function()
 		)
 	end)
 
+	it("BuffList copies user entries first, then built-in IDs, deduped by EntryKey", function()
+		assert.are.same(
+			{ { id = 139, mineOnly = true }, { id = 774 } },
+			L.BuffList({ 139, 774 }, { { id = 139, mineOnly = true } })
+		)
+
+		local nameOf = function(id)
+			return id == 774 and "Rejuvenation" or nil
+		end
+		assert.are.same(
+			{ { id = 139, mineOnly = true }, { id = 774, name = "Rejuvenation" } },
+			L.BuffList({ 139, 774 }, { { id = 139, mineOnly = true } }, nameOf)
+		)
+
+		assert.are.same({ { id = 1 } }, L.BuffList({ 1 }, nil))
+		assert.are.same({ { name = "Mark of the Wild" } }, L.BuffList(nil, { { name = "Mark of the Wild" } }))
+	end)
+
 	it("Index maps entries and their spell families by ID and name", function()
 		local families = { byName = { renew = { 139, 6074 } }, nameById = { [139] = "renew" } }
 		local list = { { id = 139 }, { name = "Renew" } }
@@ -616,6 +708,19 @@ describe("RaidFrameLogic", function()
 		}, L.BuffGroups(list, families, true, 3))
 	end)
 
+	it("BuffGroups folds the any group into listMine and disables listAny when ownOnly is true", function()
+		local list = {
+			{ id = 774, mineOnly = true },
+			{ name = "Power Word: Fortitude", mineOnly = false },
+		}
+		local families = { byName = { ["power word: fortitude"] = { 1243, 1244 } }, nameById = {} }
+
+		local groups = L.BuffGroups(list, families, true, 3, true)
+		assert.is_false(groups.listAny.enabled)
+		assert.are.same({}, groups.listAny.ids)
+		assert.are.same({ [774] = true, [1243] = true, [1244] = true }, groups.listMine.ids)
+	end)
+
 	it("SelectDebuffs orders listed, boss, typed then category auras and truncates or excludes", function()
 		local A = { auraInstanceID = 1, spellId = 100, category = true }
 		local B = { auraInstanceID = 2, spellId = 200, dispelName = "Poison" }
@@ -654,6 +759,24 @@ describe("RaidFrameLogic", function()
 		assert.are.same(
 			{},
 			L.SelectBuffs(auras, { list = empty, blacklist = hiddenRenew, max = 10, listActive = false })
+		)
+	end)
+
+	it("SelectBuffs with ownOnly also requires isFromPlayerOrPlayerPet", function()
+		local R = { spellId = 139, name = "Renew", isFromPlayerOrPlayerPet = true, category = true }
+		local F = { spellId = 1243, name = "Power Word: Fortitude", isFromPlayerOrPlayerPet = false, category = true }
+		local auras = { R, F }
+		local empty = L.Index({})
+
+		assert.are.same(
+			{ R },
+			L.SelectBuffs(auras, { list = empty, blacklist = empty, max = 10, listActive = false, ownOnly = true })
+		)
+
+		local list = L.Index({ { id = 1243, mineOnly = false } })
+		assert.are.same(
+			{},
+			L.SelectBuffs(auras, { list = list, blacklist = empty, max = 10, listActive = true, ownOnly = true })
 		)
 	end)
 
@@ -737,9 +860,12 @@ describe("RaidFrameLogic", function()
 		}, a1.debuffs)
 		assert.are.same({
 			{ icon = L.SAMPLE_ICONS.renew, duration = 15, remaining = 9, applications = 0 },
-			{ icon = L.SAMPLE_ICONS.fortitude, duration = 0, remaining = 0, applications = 0 },
+			{ icon = L.SAMPLE_ICONS.shield, duration = 30, remaining = 20, applications = 0 },
 		}, a1.buffs)
 		assert.is_nil(a1.center)
+		assert.are.same({
+			{ icon = L.SAMPLE_ICONS.shieldWall, duration = 10, remaining = 7, applications = 0 },
+		}, a1.defensives)
 
 		local a2 = L.SampleAuras(2)
 		assert.are.same({
@@ -750,9 +876,11 @@ describe("RaidFrameLogic", function()
 			{ icon = L.SAMPLE_ICONS.boss, duration = 10, remaining = 6, applications = 0, isBossAura = true },
 			a2.center
 		)
+		assert.are.same({}, a2.defensives)
 
 		local a3 = L.SampleAuras(3)
 		assert.are.same({}, a3.debuffs)
 		assert.is_nil(a3.center)
+		assert.are.same({}, a3.defensives)
 	end)
 end)
