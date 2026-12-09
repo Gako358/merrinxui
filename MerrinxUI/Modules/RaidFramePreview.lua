@@ -39,6 +39,7 @@ local function showGroup(layoutKey, count)
 		f:SetParent(anchor)
 		f:ClearAllPoints()
 		f:SetPoint("TOPLEFT", anchor, "TOPLEFT", positions[i].x, positions[i].y)
+		f:SetSize(cfg.width, cfg.height)
 		ns.RaidFrameButtons.ApplyStyle(f, layoutKey)
 		ns.RaidFrameButtons.ShowSample(f, samples[i])
 		if rf.db.profile.auras.dispelHighlight then
@@ -100,7 +101,7 @@ ns.Debug:RegisterChecks("RaidFrames", function()
 				local key = Preview.Active()
 				local shown = 0
 				for _, f in ipairs(pools[key] or {}) do
-					if f:IsShown() then
+					if f:IsVisible() and f:GetWidth() > 0 and f:GetHeight() > 0 then
 						shown = shown + 1
 					end
 				end

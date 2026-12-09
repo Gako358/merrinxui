@@ -221,7 +221,10 @@ function RaidFrames:Build()
 			local attrs = L.HeaderAttributes(key, cfg)
 			for _, attr in ipairs(L.ATTRIBUTE_ORDER) do
 				local value = attrs[attr]
-				header:SetAttribute(attr, value == false and nil or value)
+				if value == false then
+					value = nil
+				end
+				header:SetAttribute(attr, value)
 			end
 
 			-- Force every child into existence out of combat, then hide
@@ -284,7 +287,10 @@ function RaidFrames:Layout()
 			local attrs = L.HeaderAttributes(key, cfg)
 			for _, attr in ipairs(L.ATTRIBUTE_ORDER) do
 				local value = attrs[attr]
-				header:SetAttribute(attr, value == false and nil or value)
+				if value == false then
+					value = nil
+				end
+				header:SetAttribute(attr, value)
 			end
 
 			RegisterStateDriver(header, "visibility", L.VISIBILITY[key])
