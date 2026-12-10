@@ -28,6 +28,7 @@ local UNIT_EVENTS = {
 	"UNIT_CONNECTION",
 	"UNIT_FLAGS",
 	"UNIT_HEAL_PREDICTION",
+	"UNIT_ABSORB_AMOUNT_CHANGED",
 	"UNIT_THREAT_SITUATION_UPDATE",
 	"INCOMING_RESURRECT_CHANGED",
 }
@@ -38,6 +39,9 @@ local POWER_EVENTS = {
 	UNIT_DISPLAYPOWER = true,
 }
 
+local TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local HEAL_COLOR = { 0.2, 0.9, 0.3, 0.5 }
+local ABSORB_COLOR = { 0.85, 0.95, 1, 0.5 }
 local RANGE_TICKER_INTERVAL = 0.25
 local READY_ICON_HOLD = 5
 
@@ -140,6 +144,9 @@ function Buttons.Init(button, isPreview)
 	content.borderEdges = createEdges(content, L.BORDER, 0, "BORDER")
 
 	content.health = CreateFrame("StatusBar", nil, content)
+	-- A StatusBar has no fill texture until one is set, so GetStatusBarTexture
+	-- below would return nil and the heal bar would anchor off the bar's end.
+	content.health:SetStatusBarTexture(TEXTURE)
 	content.health:SetMinMaxValues(0, 1)
 	content.health:SetClipsChildren(true)
 	content.health.bg = content.health:CreateTexture(nil, "BACKGROUND")
@@ -153,6 +160,11 @@ function Buttons.Init(button, isPreview)
 	content.heal:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
 	content.heal:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT", 0, 0)
 	content.heal:Hide()
+	content.absorb = CreateFrame("StatusBar", nil, content.health)
+	content.absorb:SetMinMaxValues(0, 1)
+	content.absorb:SetReverseFill(true)
+	content.absorb:SetAllPoints(content.health)
+	content.absorb:Hide()
 
 	content.power = CreateFrame("StatusBar", nil, content)
 	content.power:SetMinMaxValues(0, 1)
@@ -276,10 +288,12 @@ function Buttons.ApplyStyle(button, layoutKey)
 	local texture = ns.Media:Fetch("statusbar", p.barTexture)
 	content.health:SetStatusBarTexture(texture)
 	content.heal:SetStatusBarTexture(texture)
+	content.absorb:SetStatusBarTexture(texture)
 	content.power:SetStatusBarTexture(texture)
 	content.health.bg:SetColorTexture(0.1, 0.1, 0.1, 0.8)
 	content.power.bg:SetColorTexture(0.1, 0.1, 0.1, 0.8)
-	content.heal:SetStatusBarColor(0.2, 0.9, 0.3, 0.5)
+	content.heal:SetStatusBarColor(unpack(HEAL_COLOR))
+	content.absorb:SetStatusBarColor(unpack(ABSORB_COLOR))
 
 	local healthHeight, powerHeight = L.BarHeights(cfg.height, cfg.power, cfg.powerHeight)
 
@@ -296,6 +310,7 @@ function Buttons.ApplyStyle(button, layoutKey)
 	content.power:SetShown(cfg.power == true and powerHeight > 0)
 
 	content.healEnabled = p.incomingHeals
+	content.absorbEnabled = p.absorbs
 	content.aggroEnabled = p.aggro
 	content.roleEnabled = p.roleIcon
 	content.leaderEnabled = p.leaderIcon
@@ -349,6 +364,7 @@ function Buttons.Update(button)
 		content.health:SetValue(0)
 		content.health:SetStatusBarColor(L.DEFAULT_HEALTH[1], L.DEFAULT_HEALTH[2], L.DEFAULT_HEALTH[3])
 		content.heal:Hide()
+		content.absorb:Hide()
 		content.power:SetValue(0)
 		ApplyBorderColor(content, 0, 0, 0)
 		Buttons.UpdateGroup(button)
@@ -367,7 +383,8 @@ function Buttons.Update(button)
 	local classFile = Plain(select(2, UnitClass(unit)))
 	local r, g, b = L.HealthColor(classFile, p.classColor, status, RAID_CLASS_COLORS)
 
-	content.health:SetMinMaxValues(0, UnitHealthMax(unit))
+	local maxHealth = UnitHealthMax(unit)
+	content.health:SetMinMaxValues(0, maxHealth)
 	content.health:SetValue(UnitHealth(unit))
 	content.health:SetStatusBarColor(r, g, b)
 
@@ -377,10 +394,18 @@ function Buttons.Update(button)
 
 	if content.healEnabled then
 		content.heal:Show()
-		content.heal:SetMinMaxValues(0, UnitHealthMax(unit))
+		content.heal:SetMinMaxValues(0, maxHealth)
 		content.heal:SetValue(UFL.Amount(UnitGetIncomingHeals(unit), isSecret))
 	else
 		content.heal:Hide()
+	end
+
+	if content.absorbEnabled then
+		content.absorb:Show()
+		content.absorb:SetMinMaxValues(0, maxHealth)
+		content.absorb:SetValue(UFL.Amount(UnitGetTotalAbsorbs(unit), isSecret))
+	else
+		content.absorb:Hide()
 	end
 
 	Buttons.UpdatePower(button)
@@ -545,6 +570,7 @@ function Buttons.ShowSample(frame, sample)
 	content.health:SetValue(sample.health or 0)
 	content.health:SetStatusBarColor(r, g, b)
 	content.heal:Hide()
+	content.absorb:Hide()
 
 	if content.power:IsShown() then
 		content.power:SetMinMaxValues(0, 1)

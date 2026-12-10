@@ -74,6 +74,7 @@ local defaults = {
 		resurrect = true,
 		aggro = true,
 		incomingHeals = true,
+		absorbs = true,
 		soloPlayer = false,
 		unitTooltip = true,
 		auraTooltip = false,
