@@ -256,6 +256,7 @@ describe("FlightLogic", function()
 		assert.are.equal("0:42", view.time)
 		assert.are.equal(0, view.progress)
 		assert.is_nil(view.arrival)
+		assert.is_true(view.unknown)
 
 		view = ns.FlightLogic.View({ est = 100, source = "path" }, 130, {})
 		assert.are.equal("Flight", view.title)

@@ -1,49 +1,106 @@
 local addonName, ns = ...
 
 local ReportLogic = ns.IRSReportLogic
+local Theme = ns.Theme
 
 local HISTORY_ROWS = 9
 local CHARACTER_ROWS = 8
-local ROW_HEIGHT = 24
-local SEARCH_WIDTH = 180
-local DELETE_WIDTH = 20
-local PAGER_WIDTH = 64
-
-local SIZE_DESC = 12
-local COLOR_TEXT = { 1, 1, 1, 0.92 }
-local COLOR_DIM = { 1, 1, 1, 0.55 }
-local COLOR_ROW_A = { 0, 0, 0, 0.10 }
-local COLOR_ROW_B = { 0, 0, 0, 0.20 }
+local SELECTED = { 0.4, 0.749, 1, 0.14 }
+local INCREASE = "|cff40cc4d"
 
 local Pages = {}
 ns.IRSPages = Pages
 
-local function stripeColor(index)
-	return (index % 2 == 1) and COLOR_ROW_A or COLOR_ROW_B
+local function createRow(parent, ctx, index)
+	local row = CreateFrame("Button", nil, parent)
+
+	local bg = row:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	ctx.fill(bg, (index % 2 == 1) and Theme.color.rowA or Theme.color.rowB)
+
+	row.selected = row:CreateTexture(nil, "BORDER")
+	row.selected:SetAllPoints()
+	ctx.fill(row.selected, SELECTED)
+	row.selected:Hide()
+
+	local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+	highlight:SetAllPoints()
+	ctx.fill(highlight, Theme.color.hover)
+
+	row.cols = {}
+	row:Hide()
+	return row
+end
+
+local function placeColumns(columns, x, width)
+	for _, col in ipairs(columns) do
+		local span = math.floor(width * col.w)
+		col.x = x
+		col.width = span - 6
+		x = x + span
+	end
+end
+
+local function layoutRows(frame, rows, columns, top, m, pad)
+	for i, row in ipairs(rows) do
+		local y = -(top + (i - 1) * m.row)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, y)
+		row:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -pad, y)
+		row:SetHeight(m.row)
+		for _, col in ipairs(columns) do
+			local fs = row.cols[col.key]
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", row, "LEFT", col.x, 0)
+			fs:SetWidth(col.width)
+		end
+	end
 end
 
 local function createPager(frame, ctx, onPage)
-	local prev = ctx.button(frame, "< Prev", PAGER_WIDTH, 20, function()
+	local prev = ctx.button(frame, "< Prev", function()
 		onPage(-1)
 	end)
-	prev:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 4, 4)
-
-	local next_ = ctx.button(frame, "Next >", PAGER_WIDTH, 20, function()
+	local next_ = ctx.button(frame, "Next >", function()
 		onPage(1)
 	end)
-	next_:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
+	local label = ctx.text(frame, ctx.size.body, Theme.color.textDim)
+	label:SetJustifyH("CENTER")
+	label:SetPoint("LEFT", prev, "RIGHT", ctx.gap, 0)
+	label:SetPoint("RIGHT", next_, "LEFT", -ctx.gap, 0)
 
-	local label = ctx.text(frame, SIZE_DESC, COLOR_DIM)
-	label:SetPoint("BOTTOM", frame, "BOTTOM", 0, 4)
+	local pager = {}
 
-	return label
+	function pager.Layout(m)
+		ctx.fit(prev, m, 80)
+		ctx.fit(next_, m, 80)
+		prev:ClearAllPoints()
+		prev:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", ctx.pad, 0)
+		next_:ClearAllPoints()
+		next_:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -ctx.pad, 0)
+		return m.control
+	end
+
+	function pager.Set(page, pages)
+		label:SetText(string.format("Page %d of %d", page, pages))
+		ctx.setEnabled(prev, page > 1)
+		ctx.setEnabled(next_, page < pages)
+	end
+
+	function pager.Clear()
+		label:SetText("")
+		ctx.setEnabled(prev, false)
+		ctx.setEnabled(next_, false)
+	end
+
+	return pager
 end
 
 local HISTORY_COLUMNS = {
-	{ x = 4, width = 150 },
-	{ x = 158, width = 100 },
-	{ x = 262, width = 120 },
-	{ x = 386, width = 100 },
+	{ key = "observed", label = "Observed", w = 0.31 },
+	{ key = "peak", label = "Peak", w = 0.23 },
+	{ key = "acquired", label = "Total acquired", w = 0.23 },
+	{ key = "increase", label = "Increase", w = 0.23 },
 }
 
 function Pages.CreateHistory(parent, ctx)
@@ -55,55 +112,57 @@ function Pages.CreateHistory(parent, ctx)
 	local subject
 
 	local header = CreateFrame("Frame", nil, frame)
-	header:SetPoint("TOPLEFT")
-	header:SetPoint("TOPRIGHT")
-	header:SetHeight(ROW_HEIGHT)
-	do
-		local labels = { "Observed", "Peak", "Total acquired", "Increase" }
-		for i, col in ipairs(HISTORY_COLUMNS) do
-			local fs = ctx.text(header, SIZE_DESC, COLOR_DIM)
-			fs:SetText(labels[i])
-			fs:SetPoint("LEFT", header, "LEFT", col.x, 0)
-			fs:SetWidth(col.width)
-		end
+	local headerLabels = {}
+	for _, col in ipairs(HISTORY_COLUMNS) do
+		local fs = ctx.text(header, ctx.size.small, Theme.color.textDim)
+		fs:SetText(col.label)
+		headerLabels[col.key] = fs
 	end
 
 	local rows = {}
 	for i = 1, HISTORY_ROWS do
-		local row = CreateFrame("Button", nil, frame)
-		row:SetHeight(ROW_HEIGHT)
-		row:SetPoint("LEFT")
-		row:SetPoint("RIGHT")
-		row:SetPoint("TOP", (i == 1) and header or rows[i - 1], "BOTTOM")
-		row.bg = row:CreateTexture(nil, "BACKGROUND")
-		row.bg:SetAllPoints()
-		row.cols = {}
-		for c, col in ipairs(HISTORY_COLUMNS) do
-			local fs = ctx.text(row, SIZE_DESC, COLOR_TEXT)
-			fs:SetPoint("LEFT", row, "LEFT", col.x, 0)
-			fs:SetWidth(col.width)
-			row.cols[c] = fs
+		local row = createRow(frame, ctx, i)
+		for _, col in ipairs(HISTORY_COLUMNS) do
+			row.cols[col.key] = ctx.text(row, ctx.size.body, Theme.color.text)
 		end
 		row:SetScript("OnClick", function()
 			if row.index then
 				ctx.select(subject, row.index)
 			end
 		end)
-		row:Hide()
 		rows[i] = row
 	end
 
-	local empty = ctx.text(frame, SIZE_DESC, COLOR_DIM)
+	local empty = ctx.text(frame, ctx.size.label, Theme.color.textDim)
 	empty:SetPoint("TOP", header, "BOTTOM", 0, -32)
 	empty:SetText("No capture yet")
 	empty:Hide()
 
 	local page = { frame = frame }
 
-	local pagerLabel = createPager(frame, ctx, function(delta)
+	local pager = createPager(frame, ctx, function(delta)
 		pageNum = pageNum + delta
 		page:Render()
 	end)
+
+	function page.Layout(m, width)
+		local inner = width - 2 * ctx.pad
+		placeColumns(HISTORY_COLUMNS, 6, inner - 6)
+
+		header:ClearAllPoints()
+		header:SetPoint("TOPLEFT", frame, "TOPLEFT", ctx.pad, 0)
+		header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ctx.pad, 0)
+		header:SetHeight(m.row)
+		for _, col in ipairs(HISTORY_COLUMNS) do
+			local fs = headerLabels[col.key]
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", header, "LEFT", col.x, 0)
+			fs:SetWidth(col.width)
+		end
+
+		layoutRows(frame, rows, HISTORY_COLUMNS, m.row, m, ctx.pad)
+		return (HISTORY_ROWS + 1) * m.row + ctx.gap + pager.Layout(m)
+	end
 
 	function page.Render()
 		local currentSubject = ctx.subject()
@@ -120,24 +179,27 @@ function Pages.CreateHistory(parent, ctx)
 				row:Hide()
 			end
 			empty:Show()
-			pagerLabel:SetText("")
+			pager.Clear()
 			return
 		end
 		empty:Hide()
 
 		local slice, actualPage, pages = ReportLogic.Page(history, pageNum, HISTORY_ROWS)
 		pageNum = actualPage
-		pagerLabel:SetText(string.format("Page %d/%d", actualPage, pages))
+		pager.Set(actualPage, pages)
 
+		local selected = ctx.capture()
 		for i, row in ipairs(rows) do
 			local item = slice[i]
 			if item then
 				row.index = item.index
-				row.cols[1]:SetText(date("%Y-%m-%d %H:%M", item.at))
-				row.cols[2]:SetText(item.peak and ReportLogic.Money(item.peak) or "-")
-				row.cols[3]:SetText(item.acquired and ReportLogic.Money(item.acquired) or "-")
-				row.cols[4]:SetText(item.increase and ("+" .. ReportLogic.Money(item.increase)) or "-")
-				ctx.fill(row.bg, stripeColor(i))
+				row.cols.observed:SetText(date("%Y-%m-%d %H:%M", item.at))
+				row.cols.peak:SetText(item.peak and ReportLogic.Money(item.peak) or "-")
+				row.cols.acquired:SetText(item.acquired and ReportLogic.Money(item.acquired) or "-")
+				row.cols.increase:SetText(
+					item.increase and (INCREASE .. "+" .. ReportLogic.Money(item.increase) .. "|r") or "-"
+				)
+				row.selected:SetShown(item.index == selected)
 				row:Show()
 			else
 				row.index = nil
@@ -150,13 +212,13 @@ function Pages.CreateHistory(parent, ctx)
 end
 
 local CHARACTER_COLUMNS = {
-	{ key = "name", label = "Name", x = 4, width = 140 },
-	{ key = "level", label = "Level", x = 148, width = 36 },
-	{ key = "guild", label = nil, x = 188, width = 90 },
-	{ key = "peak", label = "Peak", x = 282, width = 70 },
-	{ key = "acquired", label = "Acquired", x = 356, width = 70 },
-	{ key = "lastSeen", label = "Last seen", x = 430, width = 80 },
-	{ key = "count", label = "Captures", x = 514, width = 50 },
+	{ key = "name", label = "Name", w = 0.22 },
+	{ key = "level", label = "Level", w = 0.08 },
+	{ key = "guild", label = "Guild", w = 0.18 },
+	{ key = "peak", label = "Peak", w = 0.14 },
+	{ key = "acquired", label = "Acquired", w = 0.14 },
+	{ key = "lastSeen", label = "Last seen", w = 0.14 },
+	{ key = "count", label = "Captures", w = 0.10 },
 }
 
 function Pages.CreateCharacters(parent, ctx)
@@ -168,15 +230,26 @@ function Pages.CreateCharacters(parent, ctx)
 	local query = ""
 	local sortKey, sortAscending = "lastSeen", false
 
-	local search = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-	search:SetSize(SEARCH_WIDTH, 20)
-	search:SetAutoFocus(false)
-	search:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
-	search:SetText("")
-
 	local page = { frame = frame }
 
-	local forgetAll = ctx.button(frame, "Forget all", 100, 20, function()
+	local search = ctx.edit(frame, ctx.size.body)
+	local placeholder = ctx.text(search, ctx.size.body, Theme.color.section)
+	placeholder:SetPoint("LEFT", search, "LEFT", 6, 0)
+	placeholder:SetText("Search name, guild or class")
+
+	local function updatePlaceholder()
+		placeholder:SetShown(query == "" and not search:HasFocus())
+	end
+	search:HookScript("OnEditFocusGained", updatePlaceholder)
+	search:HookScript("OnEditFocusLost", updatePlaceholder)
+	search:SetScript("OnTextChanged", function(self)
+		query = self:GetText() or ""
+		pageNum = 1
+		updatePlaceholder()
+		page:Render()
+	end)
+
+	local forgetAll = ctx.button(frame, "Forget all", function()
 		ns.Popup:Show("IRS:forget", {
 			title = "IRS",
 			text = "Delete all stored IRS captures?",
@@ -191,51 +264,52 @@ function Pages.CreateCharacters(parent, ctx)
 			},
 		})
 	end)
-	forgetAll:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
-
-	search:SetScript("OnTextChanged", function(self)
-		query = self:GetText() or ""
-		pageNum = 1
-		page:Render()
-	end)
 
 	local header = CreateFrame("Frame", nil, frame)
-	header:SetPoint("TOPLEFT", search, "BOTTOMLEFT", -4, -4)
-	header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, 0)
-	header:SetHeight(20)
+	local headerButtons = {}
+
+	local function paintHeader()
+		for _, col in ipairs(CHARACTER_COLUMNS) do
+			local btn = headerButtons[col.key]
+			local active = col.key == sortKey
+			btn.text:SetText(active and (col.label .. (sortAscending and " ^" or " v")) or col.label)
+			local color = (active and Theme.color.accent) or (btn.hover and Theme.color.text) or Theme.color.textDim
+			btn.text:SetTextColor(color[1], color[2], color[3], color[4])
+		end
+	end
 
 	for _, col in ipairs(CHARACTER_COLUMNS) do
-		if col.label then
-			local button = ctx.button(header, col.label, col.width, 20, function()
-				if sortKey == col.key then
-					sortAscending = not sortAscending
-				else
-					sortKey = col.key
-					sortAscending = col.key == "name"
-				end
-				page:Render()
-			end)
-			button:SetPoint("LEFT", header, "LEFT", col.x, 0)
-		end
+		local btn = CreateFrame("Button", nil, header)
+		btn.text = ctx.text(btn, ctx.size.small)
+		btn.text:SetPoint("LEFT", btn, "LEFT", 0, 0)
+		btn.text:SetPoint("RIGHT", btn, "RIGHT", 0, 0)
+		btn:SetScript("OnClick", function()
+			if sortKey == col.key then
+				sortAscending = not sortAscending
+			else
+				sortKey = col.key
+				sortAscending = col.key == "name" or col.key == "guild"
+			end
+			page:Render()
+		end)
+		btn:SetScript("OnEnter", function()
+			btn.hover = true
+			paintHeader()
+		end)
+		btn:SetScript("OnLeave", function()
+			btn.hover = false
+			paintHeader()
+		end)
+		headerButtons[col.key] = btn
 	end
 
 	local rows = {}
 	for i = 1, CHARACTER_ROWS do
-		local row = CreateFrame("Button", nil, frame)
-		row:SetHeight(ROW_HEIGHT)
-		row:SetPoint("LEFT")
-		row:SetPoint("RIGHT")
-		row:SetPoint("TOP", (i == 1) and header or rows[i - 1], "BOTTOM")
-		row.bg = row:CreateTexture(nil, "BACKGROUND")
-		row.bg:SetAllPoints()
-		row.cols = {}
+		local row = createRow(frame, ctx, i)
 		for _, col in ipairs(CHARACTER_COLUMNS) do
-			local fs = ctx.text(row, SIZE_DESC, COLOR_TEXT)
-			fs:SetPoint("LEFT", row, "LEFT", col.x, 0)
-			fs:SetWidth(col.width)
-			row.cols[col.key] = fs
+			row.cols[col.key] = ctx.text(row, ctx.size.body, Theme.color.text)
 		end
-		row.deleteButton = ctx.button(row, "x", DELETE_WIDTH, DELETE_WIDTH, function()
+		row.deleteButton = ctx.iconButton(row, "close", function()
 			local guid, name = row.guid, row.name
 			ns.Popup:Show("IRS:delete", {
 				title = "IRS",
@@ -252,27 +326,65 @@ function Pages.CreateCharacters(parent, ctx)
 				},
 			})
 		end)
-		row.deleteButton:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+		row.deleteButton:SetPoint("RIGHT", row, "RIGHT", -4, 0)
 		row:SetScript("OnClick", function()
 			if row.guid then
 				ctx.select(row.guid, nil)
 			end
 		end)
-		row:Hide()
 		rows[i] = row
 	end
 
-	local pagerLabel = createPager(frame, ctx, function(delta)
+	local pager = createPager(frame, ctx, function(delta)
 		pageNum = pageNum + delta
 		page:Render()
 	end)
 
+	function page.Layout(m, width)
+		local inner = width - 2 * ctx.pad
+		local deleteSize = m.row - 6
+
+		search:ClearAllPoints()
+		search:SetPoint("TOPLEFT", frame, "TOPLEFT", ctx.pad, 0)
+		search:SetSize(math.floor(inner * 0.35), m.control)
+
+		ctx.fit(forgetAll, m)
+		forgetAll:ClearAllPoints()
+		forgetAll:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ctx.pad, 0)
+
+		local top = m.control + ctx.gap
+		placeColumns(CHARACTER_COLUMNS, 6, inner - 6 - deleteSize - 8)
+
+		header:ClearAllPoints()
+		header:SetPoint("TOPLEFT", frame, "TOPLEFT", ctx.pad, -top)
+		header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ctx.pad, -top)
+		header:SetHeight(m.row)
+		for _, col in ipairs(CHARACTER_COLUMNS) do
+			local btn = headerButtons[col.key]
+			btn:ClearAllPoints()
+			btn:SetPoint("LEFT", header, "LEFT", col.x, 0)
+			btn:SetSize(col.width, m.row)
+		end
+
+		top = top + m.row
+		layoutRows(frame, rows, CHARACTER_COLUMNS, top, m, ctx.pad)
+		for _, row in ipairs(rows) do
+			ctx.fitSquare(row.deleteButton, deleteSize)
+		end
+
+		return top + CHARACTER_ROWS * m.row + ctx.gap + pager.Layout(m)
+	end
+
 	function page.Render()
+		paintHeader()
+		updatePlaceholder()
+
 		local rowsData = ReportLogic.Sort(ReportLogic.Filter(ctx.module:Directory(), query), sortKey, sortAscending)
 		local slice, actualPage, pages = ReportLogic.Page(rowsData, pageNum, CHARACTER_ROWS)
 		pageNum = actualPage
-		pagerLabel:SetText(string.format("Page %d/%d", actualPage, pages))
+		pager.Set(actualPage, pages)
 
+		local current = ctx.subject()
 		for i, row in ipairs(rows) do
 			local item = slice[i]
 			if item then
@@ -284,7 +396,8 @@ function Pages.CreateCharacters(parent, ctx)
 				if color then
 					nameCol:SetTextColor(color.r, color.g, color.b, 1)
 				else
-					nameCol:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], COLOR_TEXT[4])
+					local c = Theme.color.text
+					nameCol:SetTextColor(c[1], c[2], c[3], c[4])
 				end
 				row.cols.level:SetText(item.level and tostring(item.level) or "?")
 				row.cols.guild:SetText(item.guild or "")
@@ -292,7 +405,7 @@ function Pages.CreateCharacters(parent, ctx)
 				row.cols.acquired:SetText(item.acquired and ReportLogic.Money(item.acquired) or "-")
 				row.cols.lastSeen:SetText(date("%Y-%m-%d", item.lastSeen))
 				row.cols.count:SetText(tostring(item.count or 0))
-				ctx.fill(row.bg, stripeColor(i))
+				row.selected:SetShown(item.guid == current)
 				row:Show()
 			else
 				row.guid = nil

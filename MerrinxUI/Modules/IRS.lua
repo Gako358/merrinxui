@@ -11,6 +11,8 @@ local defaults = {
 		enabled = false,
 		autoOpen = true,
 		scale = 1.2,
+		font = ns.FontLogic.GLOBAL,
+		fontSize = 12,
 		position = { point = "CENTER", x = 0, y = 0 },
 	},
 	global = {
@@ -538,10 +540,32 @@ function IRS:GetTabOptions()
 				get = get("scale"),
 				set = set("scale"),
 			},
+			font = {
+				type = "select",
+				name = "Font",
+				order = 5,
+				dialogControl = "LSM30_Font",
+				values = function()
+					return ns.Media:Values("font", module.db.profile.font)
+				end,
+				get = get("font"),
+				set = set("font"),
+			},
+			fontSize = {
+				type = "range",
+				name = "Font size",
+				order = 6,
+				desc = "Rows and the window grow with the text",
+				min = 9,
+				max = 18,
+				step = 1,
+				get = get("fontSize"),
+				set = set("fontSize"),
+			},
 			resetPosition = {
 				type = "execute",
 				name = "Reset position",
-				order = 5,
+				order = 7,
 				func = function()
 					module:ResetPosition()
 				end,
@@ -549,7 +573,7 @@ function IRS:GetTabOptions()
 			forgetAll = {
 				type = "execute",
 				name = "Forget all characters",
-				order = 6,
+				order = 8,
 				confirm = true,
 				func = function()
 					module:ForgetAll()

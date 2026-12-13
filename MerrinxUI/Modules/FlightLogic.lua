@@ -369,6 +369,7 @@ function FlightLogic.View(flight, elapsed, opts)
 		view.time = FlightLogic.Format(elapsed, opts.tenths)
 		view.progress = 0
 		view.arrival = nil
+		view.unknown = true
 	end
 	return view
 end

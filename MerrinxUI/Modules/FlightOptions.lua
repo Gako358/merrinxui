@@ -88,7 +88,7 @@ function Options.Build(module)
 				type = "select",
 				order = 7,
 				name = "Arrival clock position",
-				values = { inline = "Next to time", above = "Above bar", below = "Below bar" },
+				values = { above = "Header", inline = "Inside bar", below = "Below bar" },
 				get = get("arrivalPosition"),
 				set = set("arrivalPosition"),
 				disabled = function()
@@ -120,8 +120,8 @@ function Options.Build(module)
 			height = {
 				type = "range",
 				order = 12,
-				name = "Height",
-				min = 12,
+				name = "Bar height",
+				min = 6,
 				max = 40,
 				step = 1,
 				get = get("height"),
@@ -137,9 +137,39 @@ function Options.Build(module)
 				get = get("padding"),
 				set = set("padding"),
 			},
+			icon = {
+				type = "toggle",
+				order = 14,
+				name = "Mount icon",
+				desc = "Shows a gryphon or wyvern icon beside the bar",
+				get = get("icon"),
+				set = set("icon"),
+			},
+			texture = {
+				type = "select",
+				order = 15,
+				name = "Bar texture",
+				dialogControl = "LSM30_Statusbar",
+				values = function()
+					return ns.Media:Values("statusbar", module.db.profile.texture)
+				end,
+				get = get("texture"),
+				set = set("texture"),
+			},
+			font = {
+				type = "select",
+				order = 16,
+				name = "Font",
+				dialogControl = "LSM30_Font",
+				values = function()
+					return ns.Media:Values("font", module.db.profile.font)
+				end,
+				get = get("font"),
+				set = set("font"),
+			},
 			fontSize = {
 				type = "range",
-				order = 14,
+				order = 17,
 				name = "Font size",
 				min = 8,
 				max = 24,
@@ -149,7 +179,7 @@ function Options.Build(module)
 			},
 			barColor = {
 				type = "color",
-				order = 15,
+				order = 18,
 				name = "Bar colour",
 				hasAlpha = false,
 				get = colorGet("barColor"),
@@ -157,7 +187,7 @@ function Options.Build(module)
 			},
 			backgroundColor = {
 				type = "color",
-				order = 16,
+				order = 19,
 				name = "Background colour",
 				hasAlpha = false,
 				get = colorGet("backgroundColor"),
@@ -165,7 +195,7 @@ function Options.Build(module)
 			},
 			textColor = {
 				type = "color",
-				order = 17,
+				order = 20,
 				name = "Text colour",
 				hasAlpha = false,
 				get = colorGet("textColor"),
@@ -192,7 +222,7 @@ ns.Debug:RegisterChecks("Flights", function()
 				for _ in pairs(result.args) do
 					count = count + 1
 				end
-				return (count == 16) and "PASS" or "FAIL", count
+				return (count == 19) and "PASS" or "FAIL", count
 			end,
 		},
 	}

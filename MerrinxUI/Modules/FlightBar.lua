@@ -1,17 +1,32 @@
 local addonName, ns = ...
 
-local FontLogic = ns.FontLogic
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
+local ICONS = {
+	Alliance = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+	Horde = "Interface\\Icons\\Ability_Mount_Wyvern_01",
+}
+local EDGE = { bgFile = TEXTURE, edgeFile = TEXTURE, edgeSize = 1 }
+local GAP = 2
+local UNKNOWN_ALPHA = 0.35
 
 local Bar = {}
 ns.FlightBar = Bar
 
 local module
-local frame, status, title, time, arrival
+local frame, iconHolder, icon, barHolder, status, track, spark, title, time, arrival
 local lastView
 
 local function profile()
 	return module.db.profile
+end
+
+local function titleText(text)
+	local name, zone = text:match("^(.-), (.+)$")
+	if not name then
+		return text
+	end
+	return name .. " |cff9a9a9a" .. zone .. "|r"
 end
 
 function Bar:Init(m)
@@ -25,19 +40,35 @@ function Bar:Init(m)
 	frame:EnableMouse(true)
 	frame:Hide()
 
-	status = CreateFrame("StatusBar", nil, frame)
+	iconHolder = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+	icon = iconHolder:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("TOPLEFT", 1, -1)
+	icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	barHolder = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+
+	status = CreateFrame("StatusBar", nil, barHolder)
+	status:SetPoint("TOPLEFT", 1, -1)
+	status:SetPoint("BOTTOMRIGHT", -1, 1)
 	status:SetMinMaxValues(0, 1)
 
-	title = frame:CreateFontString(nil, "OVERLAY")
+	track = status:CreateTexture(nil, "BACKGROUND")
+	track:SetAllPoints()
+
+	spark = status:CreateTexture(nil, "OVERLAY")
+	spark:SetTexture(SPARK)
+	spark:SetBlendMode("ADD")
+
+	title = status:CreateFontString(nil, "OVERLAY")
 	title:SetJustifyH("LEFT")
 	title:SetWordWrap(false)
 
-	time = frame:CreateFontString(nil, "OVERLAY")
+	time = status:CreateFontString(nil, "OVERLAY")
 	time:SetJustifyH("RIGHT")
 
-	arrival = frame:CreateFontString(nil, "OVERLAY")
-
-	title:SetPoint("RIGHT", time, "LEFT", -4, 0)
+	arrival = status:CreateFontString(nil, "OVERLAY")
+	arrival:SetWordWrap(false)
 
 	frame:SetScript("OnEnter", function(owner)
 		if not lastView then
@@ -82,42 +113,76 @@ function Bar:Layout()
 		return
 	end
 	local p = profile()
+	local pad = p.padding
+	local headerH = p.fontSize + 4
+	local innerH = headerH + GAP + p.height
 
-	frame:SetSize(p.width, p.height)
-	frame:SetBackdrop({
-		bgFile = TEXTURE,
-		edgeFile = TEXTURE,
-		edgeSize = 1,
-	})
-	frame:SetBackdropColor(p.backgroundColor.r, p.backgroundColor.g, p.backgroundColor.b, 0.6)
+	frame:SetSize(p.width, innerH + 2 * pad)
+	frame:SetBackdrop(EDGE)
+	frame:SetBackdropColor(p.backgroundColor.r, p.backgroundColor.g, p.backgroundColor.b, 0.7)
 	frame:SetBackdropBorderColor(0, 0, 0, 1)
 
-	status:ClearAllPoints()
-	status:SetPoint("TOPLEFT", frame, "TOPLEFT", p.padding, -p.padding)
-	status:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -p.padding, p.padding)
-	status:SetStatusBarColor(p.barColor.r, p.barColor.g, p.barColor.b, 0.9)
-	ns.Media:SetStatusBarTexture(status, FontLogic.GLOBAL)
-
-	for _, fs in ipairs({ title, time, arrival }) do
-		ns.Media:SetFont(fs, FontLogic.GLOBAL, p.fontSize, "OUTLINE")
-		fs:SetTextColor(p.textColor.r, p.textColor.g, p.textColor.b, 1)
+	local left = pad
+	iconHolder:SetShown(p.icon)
+	if p.icon then
+		iconHolder:ClearAllPoints()
+		iconHolder:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -pad)
+		iconHolder:SetSize(innerH, innerH)
+		iconHolder:SetBackdrop(EDGE)
+		iconHolder:SetBackdropColor(0, 0, 0, 1)
+		iconHolder:SetBackdropBorderColor(0, 0, 0, 1)
+		icon:SetTexture(ICONS[UnitFactionGroup("player")] or ICONS.Alliance)
+		left = pad + innerH + GAP * 2
 	end
 
-	title:ClearAllPoints()
-	title:SetPoint("LEFT", frame, "LEFT", p.padding + 4, 0)
-	title:SetPoint("RIGHT", time, "LEFT", -4, 0)
+	barHolder:ClearAllPoints()
+	barHolder:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", left, pad)
+	barHolder:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -pad, pad)
+	barHolder:SetHeight(p.height)
+	barHolder:SetBackdrop(EDGE)
+	barHolder:SetBackdropColor(0, 0, 0, 0)
+	barHolder:SetBackdropBorderColor(0, 0, 0, 1)
 
-	time:ClearAllPoints()
-	time:SetPoint("RIGHT", frame, "RIGHT", -(p.padding + 4), 0)
+	local c = p.barColor
+	ns.Media:SetStatusBarTexture(status, p.texture)
+	status:SetStatusBarColor(c.r, c.g, c.b, 1)
+	track:SetColorTexture(c.r * 0.2, c.g * 0.2, c.b * 0.2, 0.85)
+
+	spark:ClearAllPoints()
+	spark:SetSize(12, math.max(8, (p.height - 2) * 2.2))
+	spark:SetPoint("CENTER", status:GetStatusBarTexture(), "RIGHT", 0, 0)
+
+	local t = p.textColor
+	ns.Media:SetFont(title, p.font, p.fontSize, "OUTLINE")
+	ns.Media:SetFont(time, p.font, p.fontSize, "OUTLINE")
+	ns.Media:SetFont(arrival, p.font, math.max(8, p.fontSize - 2), "OUTLINE")
+	title:SetTextColor(t.r, t.g, t.b, 1)
+	time:SetTextColor(t.r, t.g, t.b, 1)
+	arrival:SetTextColor(t.r, t.g, t.b, 0.75)
+
+	title:ClearAllPoints()
+	title:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -pad)
+	title:SetHeight(headerH)
 
 	arrival:ClearAllPoints()
 	if p.arrivalPosition == "above" then
-		arrival:SetPoint("BOTTOM", frame, "TOP", 0, 2)
-	elseif p.arrivalPosition == "below" then
-		arrival:SetPoint("TOP", frame, "BOTTOM", 0, -2)
+		arrival:SetJustifyH("RIGHT")
+		arrival:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -pad, -pad)
+		arrival:SetHeight(headerH)
+		title:SetPoint("RIGHT", arrival, "LEFT", -6, 0)
 	else
-		arrival:Hide()
+		title:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -pad, -pad)
+		if p.arrivalPosition == "below" then
+			arrival:SetJustifyH("CENTER")
+			arrival:SetPoint("TOP", frame, "BOTTOM", 0, -2)
+		else
+			arrival:SetJustifyH("LEFT")
+			arrival:SetPoint("LEFT", status, "LEFT", 4, 0)
+		end
 	end
+
+	time:ClearAllPoints()
+	time:SetPoint("RIGHT", status, "RIGHT", -4, 0)
 
 	ns.Mover:Apply(frame)
 end
@@ -131,15 +196,23 @@ function Bar:Render(view)
 		return
 	end
 
-	title:SetText(view.title)
-	status:SetValue(view.progress)
+	local c = profile().barColor
+	title:SetText(titleText(view.title))
 
-	if profile().arrivalPosition == "inline" then
-		time:SetText(view.arrival and (view.time .. " (" .. view.arrival .. ")") or view.time)
+	if view.unknown then
+		status:SetValue(1)
+		status:SetStatusBarColor(c.r, c.g, c.b, UNKNOWN_ALPHA)
+		spark:Hide()
+		time:SetText("+" .. view.time)
+		arrival:SetText("Learning route")
+		arrival:Show()
 	else
+		status:SetValue(view.progress)
+		status:SetStatusBarColor(c.r, c.g, c.b, 1)
+		spark:SetShown(view.progress > 0 and view.progress < 1)
 		time:SetText(view.time)
 		if view.arrival then
-			arrival:SetText(view.arrival)
+			arrival:SetText("ETA " .. view.arrival)
 			arrival:Show()
 		else
 			arrival:Hide()
@@ -172,7 +245,7 @@ ns.Debug:RegisterChecks("Flights", function()
 					return "FAIL", "no frame"
 				end
 				local p = module.db.profile
-				local w, h = frame:GetWidth(), frame:GetHeight()
+				local w, h = frame:GetWidth(), barHolder:GetHeight()
 				local ok = math.abs(w - p.width) < 0.5 and math.abs(h - p.height) < 0.5
 				return ok and "PASS" or "FAIL", frame:IsShown(), w, h
 			end,

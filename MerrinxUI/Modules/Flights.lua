@@ -1,6 +1,7 @@
 local addonName, ns = ...
 
 local Logic = ns.FlightLogic
+local FontLogic = ns.FontLogic
 local FlightData = ns.FlightData
 local Bar = ns.FlightBar
 
@@ -32,13 +33,16 @@ local defaults = {
 		tooltipDetail = true,
 		chat = true,
 		arrival = true,
-		arrivalPosition = "inline",
+		arrivalPosition = "above",
 		tenths = false,
-		width = 200,
-		height = 20,
-		padding = 1,
+		icon = true,
+		width = 220,
+		height = 14,
+		padding = 3,
+		font = FontLogic.GLOBAL,
 		fontSize = 12,
-		barColor = { r = 1, g = 0.78, b = 0.25 },
+		texture = FontLogic.GLOBAL,
+		barColor = { r = 0.4, g = 0.75, b = 1 },
 		backgroundColor = { r = 0, g = 0, b = 0 },
 		textColor = { r = 1, g = 1, b = 1 },
 		barPosition = { point = "TOP", x = 0, y = -120 },
@@ -498,7 +502,7 @@ function Flights:Render()
 
 	if ns.Mover:IsUnlocked() then
 		Bar:Render({
-			title = "Flight timer",
+			title = "Flight timer, Preview",
 			time = "1:23",
 			arrival = profile.arrival and "2:32 PM" or nil,
 			progress = 0.6,
