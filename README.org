@@ -33,7 +33,7 @@ enabled on its own, and they all share one look and one options window.
 | Professions    | Profession levelling guides                                          |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
 | RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
-| Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Enhance        | Enhance QoL page with tabs sorted alphabetically: BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |

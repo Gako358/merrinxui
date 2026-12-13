@@ -3,7 +3,6 @@ local addonName, ns = ...
 local Enhance = ns.addon:NewModule("Enhance")
 
 local TABS = {
-	"Performance",
 	"BuffReminders",
 	"CastBars",
 	"CooldownVoice",
@@ -11,11 +10,13 @@ local TABS = {
 	"GearAdvisor",
 	"Interface",
 	"IRS",
+	"LayerHop",
 	"Library",
 	"Loot",
 	"LowRank",
 	"Merchant",
 	"MouseCircle",
+	"Performance",
 	"PetTraining",
 	"Professions",
 	"Quests",
@@ -25,18 +26,26 @@ local TABS = {
 	"Warnings",
 	"Windows",
 	"XPBar",
-	"LayerHop",
 }
 
+local function sortLabel(key, tab)
+	return string.lower(type(tab.name) == "string" and tab.name or key)
+end
+
 function Enhance:GetOptions()
-	local args = {}
-	for i, name in ipairs(TABS) do
+	local args, keys = {}, {}
+	for _, name in ipairs(TABS) do
 		local module = ns.addon:GetModule(name, true)
 		if module then
-			local tab = module:GetTabOptions()
-			tab.order = i
-			args[name] = tab
+			args[name] = module:GetTabOptions()
+			keys[#keys + 1] = name
 		end
+	end
+	table.sort(keys, function(a, b)
+		return sortLabel(a, args[a]) < sortLabel(b, args[b])
+	end)
+	for i, name in ipairs(keys) do
+		args[name].order = i
 	end
 	return {
 		type = "group",
