@@ -329,6 +329,15 @@ read_globals = {
 	"CreateColor",
 	"UnitIsVisible",
 	"GetRaidRosterInfo",
+	"TaxiRequestEarlyLanding",
+	"C_SummonInfo",
+	"GetStatistic",
+	"GetComparisonStatistic",
+	"SetAchievementComparisonUnit",
+	"ClearAchievementComparisonUnit",
+	"C_AchievementInfo",
+	"CanInspect",
+	"InspectFrame",
 }
 
 globals = {

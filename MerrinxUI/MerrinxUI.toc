@@ -118,7 +118,14 @@ Modules\Windows.lua
 Modules\LowRankLogic.lua
 Modules\LowRank.lua
 Modules\FlightLogic.lua
+Modules\FlightBar.lua
+Modules\FlightOptions.lua
 Modules\Flights.lua
+Modules\IRSLogic.lua
+Modules\IRSReportLogic.lua
+Modules\IRSPages.lua
+Modules\IRSWindow.lua
+Modules\IRS.lua
 Modules\LibraryLogic.lua
 Modules\Library.lua
 Modules\PetTrainingLogic.lua

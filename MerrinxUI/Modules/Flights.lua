@@ -2,23 +2,50 @@ local addonName, ns = ...
 
 local Logic = ns.FlightLogic
 local FlightData = ns.FlightData
-local FontLogic = ns.FontLogic
+local Bar = ns.FlightBar
 
 local Flights = ns.addon:NewModule("Flights", "AceEvent-3.0")
 
 local TAXI_SPEED_THRESHOLD = 20
+
+local TAXI_ERRORS = {
+	"ERR_TAXINOPATHS",
+	"ERR_TAXINOSUCHPATH",
+	"ERR_TAXINOTENOUGHMONEY",
+	"ERR_TAXINOTSTANDING",
+	"ERR_TAXINOTVISITED",
+	"ERR_TAXINOVENDORNEARBY",
+	"ERR_TAXIPLAYERALREADYMOUNTED",
+	"ERR_TAXIPLAYERBUSY",
+	"ERR_TAXIPLAYERMOVING",
+	"ERR_TAXIPLAYERSHAPESHIFTED",
+	"ERR_TAXISAMENODE",
+	"ERR_TAXITOOFARAWAY",
+	"ERR_TAXIUNSPECIFIEDSERVERERROR",
+}
 
 local defaults = {
 	profile = {
 		enabled = true,
 		bar = true,
 		tooltip = true,
+		tooltipDetail = true,
+		chat = true,
+		arrival = true,
+		arrivalPosition = "inline",
+		tenths = false,
+		width = 200,
+		height = 20,
+		padding = 1,
+		fontSize = 12,
+		barColor = { r = 1, g = 0.78, b = 0.25 },
+		backgroundColor = { r = 0, g = 0, b = 0 },
+		textColor = { r = 1, g = 1, b = 1 },
 		barPosition = { point = "TOP", x = 0, y = -120 },
 	},
 	global = {
-		times = {},
-		factor = nil,
-		pace = nil,
+		routes = {},
+		legacy = {},
 	},
 }
 
@@ -56,6 +83,10 @@ local function distance(fromSlot, toSlot)
 		return nil
 	end
 	return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+end
+
+local function isOnTaxi()
+	return api(UnitOnTaxi) and UnitOnTaxi("player") and true or false
 end
 
 function Flights:NodeID(slot)
@@ -98,51 +129,43 @@ function Flights:NodeID(slot)
 	return byName[name]
 end
 
-function Flights:NodeKey(fromNodeID, toNodeID, fromName, toName)
-	if fromNodeID and toNodeID then
-		return tostring(fromNodeID) .. ">" .. tostring(toNodeID)
-	end
-	if type(fromName) == "string" and fromName ~= "" and type(toName) == "string" and toName ~= "" then
-		return fromName .. ">" .. toName
-	end
-	return nil
-end
-
-function Flights:RouteRawSeconds(toSlot, fromNodeID, toNodeID)
-	local paths = FlightData and FlightData.PATHS
-	if type(paths) ~= "table" then
-		return nil
+function Flights:RouteNodes(slot, fromSlot)
+	local function tok(nodeSlot)
+		if type(nodeSlot) ~= "number" then
+			return nil
+		end
+		return self:NodeID(nodeSlot) or nodeName(nodeSlot)
 	end
 
+	local nodes
 	if api(GetNumRoutes) and api(TaxiGetNodeSlot) then
-		local routeCount = GetNumRoutes(toSlot)
-		if type(routeCount) == "number" and routeCount > 0 then
-			local hops = {}
-			for route = 1, routeCount do
-				local fromSlot = TaxiGetNodeSlot(toSlot, route, true)
-				local nextSlot = TaxiGetNodeSlot(toSlot, route, false)
-				local hopFrom = self:NodeID(fromSlot)
-				local hopTo = self:NodeID(nextSlot)
-				if not (hopFrom and hopTo) then
-					hops = nil
-					break
-				end
-				hops[#hops + 1] = { hopFrom, hopTo }
+		local count = GetNumRoutes(slot)
+		if type(count) == "number" and count > 0 then
+			local candidate, complete = {}, true
+			candidate[1] = tok(TaxiGetNodeSlot(slot, 1, true))
+			if candidate[1] == nil then
+				complete = false
 			end
-			if hops then
-				local routeSeconds = Logic.RouteSeconds(paths, hops)
-				if routeSeconds then
-					return routeSeconds
+			for route = 1, count do
+				candidate[route + 1] = tok(TaxiGetNodeSlot(slot, route, false))
+				if candidate[route + 1] == nil then
+					complete = false
 				end
+			end
+			if complete then
+				nodes = candidate
 			end
 		end
 	end
 
-	local pathSeconds = Logic.PathSeconds(paths, fromNodeID, toNodeID)
-	if not pathSeconds then
-		return nil
+	if not nodes then
+		local from, to = tok(fromSlot), tok(slot)
+		if from ~= nil and to ~= nil then
+			nodes = { from, to }
+		end
 	end
-	return pathSeconds + Logic.OVERHEAD
+
+	return nodes
 end
 
 function Flights:ChoiceForSlot(slot)
@@ -151,237 +174,33 @@ function Flights:ChoiceForSlot(slot)
 		return nil
 	end
 
-	local fromName = nodeName(fromSlot)
-	local toName = nodeName(slot)
-	local fromNodeID = self:NodeID(fromSlot)
-	local toNodeID = self:NodeID(slot)
-	local key = self:NodeKey(fromNodeID, toNodeID, fromName, toName)
-	if key == nil then
+	local nodes = self:RouteNodes(slot, fromSlot)
+	if not nodes then
 		return nil
 	end
 
-	local raw = self:RouteRawSeconds(slot, fromNodeID, toNodeID)
+	local key = Logic.PathKey(nodes)
+	local endpoint = Logic.EndpointKey(nodes)
+	if not key then
+		return nil
+	end
+
+	local seed = Logic.SeedSeconds(FlightData and FlightData.PATHS, nodes)
 	local dist = distance(fromSlot, slot)
-	local est, about = Logic.Estimate(self.db.global, key, raw, dist)
+	local est, source = Logic.Estimate(self.db.global, key, endpoint, seed, dist)
 
 	return {
+		slot = slot,
 		key = key,
-		from = fromName,
-		to = toName,
-		raw = raw,
+		endpoint = endpoint,
+		from = nodeName(fromSlot),
+		to = nodeName(slot),
+		hops = #nodes - 1,
+		seed = seed,
 		dist = dist,
 		est = est,
-		about = about,
+		source = source,
 	}
-end
-
-function Flights:CreateBar()
-	if self.bar then
-		return
-	end
-
-	local frame = CreateFrame("Frame", addonName .. "FlightTimer", UIParent, "BackdropTemplate")
-	frame:SetSize(150, 20)
-	frame:SetClampedToScreen(true)
-	frame:SetBackdrop({
-		bgFile = "Interface\\Buttons\\WHITE8X8",
-		edgeFile = "Interface\\Buttons\\WHITE8X8",
-		edgeSize = 1,
-	})
-	frame:SetBackdropColor(0, 0, 0, 0.6)
-	frame:SetBackdropBorderColor(0, 0, 0, 1)
-	frame:Hide()
-
-	local status = CreateFrame("StatusBar", nil, frame)
-	status:SetPoint("TOPLEFT", 1, -1)
-	status:SetPoint("BOTTOMRIGHT", -1, 1)
-	status:SetMinMaxValues(0, 1)
-	status:SetValue(1)
-	status:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-	status:SetStatusBarColor(1, 0.78, 0.25, 0.9)
-
-	local text = frame:CreateFontString(nil, "OVERLAY")
-	text:SetPoint("CENTER")
-
-	frame:SetScript("OnEnter", function(owner)
-		local flight = self.flight
-		if not flight then
-			return
-		end
-		GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
-		if type(flight.to) == "string" and flight.to ~= "" then
-			GameTooltip:AddLine(flight.to, 1, 0.82, 0)
-		end
-		if flight.est then
-			local elapsed = (GetTime and GetTime() or 0) - flight.start
-			local left = math.max(0, flight.est - elapsed)
-			GameTooltip:AddLine((flight.about and "~" or "") .. Logic.Format(left), 1, 1, 1)
-		end
-		GameTooltip:Show()
-	end)
-	frame:SetScript("OnLeave", function()
-		GameTooltip:Hide()
-	end)
-
-	self.bar = frame
-	self.barStatus = status
-	self.barText = text
-
-	ns.Mover:Register(frame, "Flight timer", function()
-		return self.db.profile.barPosition
-	end)
-end
-
-function Flights:LayoutBar()
-	if not self.bar then
-		return
-	end
-	ns.Media:SetStatusBarTexture(self.barStatus, FontLogic.GLOBAL)
-	ns.Media:SetFont(self.barText, FontLogic.GLOBAL, 12, "OUTLINE")
-	ns.Mover:Apply(self.bar)
-end
-
-function Flights:RenderBar(elapsed)
-	if not self.bar then
-		return
-	end
-	if not self:IsEnabled() or not self.db.profile.bar then
-		self.bar:Hide()
-		return
-	end
-
-	local flight = self.flight
-	if not (flight and flight.est) then
-		self.bar:Hide()
-		return
-	end
-
-	elapsed = elapsed or ((GetTime and GetTime() or 0) - flight.start)
-	local left = math.max(0, flight.est - elapsed)
-	self.barText:SetText((flight.about and "~" or "") .. Logic.Format(left))
-	self.barStatus:SetMinMaxValues(0, math.max(flight.est, 1))
-	self.barStatus:SetValue(left)
-	self.bar:Show()
-end
-
-function Flights:StopTicker()
-	if self.ticker then
-		self.ticker:Cancel()
-		self.ticker = nil
-	end
-end
-
-function Flights:FinishFlight(skipKeep)
-	self:StopTicker()
-	if self.bar then
-		self.bar:Hide()
-	end
-
-	local flight = self.flight
-	self.flight = nil
-	if not flight or skipKeep then
-		return
-	end
-
-	local elapsed = (GetTime and GetTime() or 0) - flight.start
-	Logic.Landed(self.db.global, flight, elapsed)
-end
-
-function Flights:Tick()
-	local flight = self.flight
-	if not flight then
-		return
-	end
-
-	local elapsed = (GetTime and GetTime() or 0) - flight.start
-	local speed = api(GetUnitSpeed) and GetUnitSpeed("player") or nil
-	if type(speed) == "number" and speed >= TAXI_SPEED_THRESHOLD then
-		flight.fast = true
-	end
-
-	local offTaxi = api(UnitOnTaxi) and not UnitOnTaxi("player")
-	local offBySpeed = flight.fast and type(speed) == "number" and speed < TAXI_SPEED_THRESHOLD
-	if offTaxi or offBySpeed then
-		self:FinishFlight(false)
-		return
-	end
-
-	if flight.est and elapsed > flight.est + 15 then
-		self:FinishFlight(true)
-		return
-	end
-
-	self:RenderBar(elapsed)
-end
-
-function Flights:StopWaiting()
-	if self.waitTicker then
-		self.waitTicker:Cancel()
-		self.waitTicker = nil
-	end
-end
-
-function Flights:StartFlight()
-	if not (self.picked and self:IsEnabled()) then
-		return
-	end
-
-	self:StopWaiting()
-	self.flight = self.picked
-	self.picked = nil
-	self.flight.start = GetTime and GetTime() or 0
-	self.flight.fast = false
-	self:RenderBar(0)
-
-	self:StopTicker()
-	if type(C_Timer) == "table" and api(C_Timer.NewTicker) then
-		self.ticker = C_Timer.NewTicker(1, function()
-			self:Tick()
-		end)
-	end
-end
-
-function Flights:OnTakeTaxiNode(slot)
-	if not self:IsEnabled() then
-		return
-	end
-	self.picked = self:ChoiceForSlot(slot)
-	self:StopWaiting()
-	-- UnitOnTaxi is usually still false when PLAYER_CONTROL_LOST fires, so poll until the taxi starts.
-	if self.picked and type(C_Timer) == "table" and api(C_Timer.NewTicker) then
-		self.waitTicker = C_Timer.NewTicker(0.2, function()
-			if api(UnitOnTaxi) and UnitOnTaxi("player") then
-				self:StartFlight()
-			end
-		end, 50)
-	end
-end
-
-function Flights:AppendTooltip(slot)
-	if not self:IsEnabled() or not self.db.profile.tooltip then
-		return
-	end
-	local choice = self:ChoiceForSlot(slot)
-	if not (choice and choice.est) then
-		return
-	end
-	GameTooltip:AddLine("Flight time: " .. (choice.about and "about " or "") .. Logic.Format(choice.est), 1, 0.82, 0)
-	GameTooltip:Show()
-end
-
-function Flights:HookTaxiButtons()
-	if not TaxiFrame then
-		return
-	end
-	for slot = 1, (api(NumTaxiNodes) and NumTaxiNodes() or 0) do
-		local button = _G["TaxiButton" .. slot]
-		if button and not self.hookedButtons[button] then
-			self.hookedButtons[button] = true
-			button:HookScript("OnEnter", function(btn)
-				self:AppendTooltip(btn:GetID())
-			end)
-		end
-	end
 end
 
 function Flights:PinSlot(pin)
@@ -400,6 +219,40 @@ function Flights:PinSlot(pin)
 		return data.slotIndex or data.nodeIndex or data.nodeSlotIndex
 	end
 	return pin.slotIndex or pin.nodeIndex
+end
+
+function Flights:AppendTooltip(slot)
+	if not self:IsEnabled() or not self.db.profile.tooltip then
+		return
+	end
+
+	local choice = self:ChoiceForSlot(slot)
+	if not choice then
+		return
+	end
+
+	local text = Logic.TooltipText(choice.est, choice.source, choice.hops, self.db.profile.tooltipDetail)
+	if not text then
+		return
+	end
+
+	GameTooltip:AddLine(text, 1, 0.82, 0)
+	GameTooltip:Show()
+end
+
+function Flights:HookTaxiButtons()
+	if not TaxiFrame then
+		return
+	end
+	for slot = 1, (api(NumTaxiNodes) and NumTaxiNodes() or 0) do
+		local button = _G["TaxiButton" .. slot]
+		if button and not self.hookedButtons[button] then
+			self.hookedButtons[button] = true
+			button:HookScript("OnEnter", function(btn)
+				self:AppendTooltip(btn:GetID())
+			end)
+		end
+	end
 end
 
 function Flights:HookFlightMapPins()
@@ -438,21 +291,329 @@ function Flights:HookTooltipSources()
 	end
 end
 
+function Flights:StopWaiting()
+	if self.waitTicker then
+		self.waitTicker:Cancel()
+		self.waitTicker = nil
+	end
+end
+
+function Flights:StopTicker()
+	if self.ticker then
+		self.ticker:Cancel()
+		self.ticker = nil
+	end
+end
+
+function Flights:StartTicker()
+	self:StopTicker()
+	if not (type(C_Timer) == "table" and api(C_Timer.NewTicker)) then
+		return
+	end
+	local interval = self.db.profile.tenths and 0.1 or 1
+	self.ticker = C_Timer.NewTicker(interval, function()
+		self:Tick()
+	end)
+end
+
+function Flights:OnTakeTaxiNode(slot)
+	if not self:IsEnabled() or self.flight then
+		return
+	end
+
+	local choice = self:ChoiceForSlot(slot)
+	if not choice then
+		self.picked = nil
+		self:StopWaiting()
+		return
+	end
+
+	self.picked = Logic.Pick(self.picked, choice, GetTime())
+	self:StopWaiting()
+	if type(C_Timer) == "table" and api(C_Timer.NewTicker) then
+		self.waitTicker = C_Timer.NewTicker(0.2, function()
+			if isOnTaxi() then
+				self:StartFlight()
+			end
+		end, 50)
+	end
+end
+
+function Flights:StartFlight()
+	if not self:IsEnabled() or not Logic.Fresh(self.picked, GetTime()) then
+		return
+	end
+
+	self:StopWaiting()
+	local flight = self.picked
+	self.picked = nil
+	flight.start = GetTime()
+	flight.startedAt = time()
+	flight.fast = false
+	self.flight = flight
+	self.db.char.flight = flight
+
+	self:StartTicker()
+	self:Render()
+end
+
+function Flights:Tick()
+	local flight = self.flight
+	if not flight then
+		return
+	end
+
+	local speed = api(GetUnitSpeed) and GetUnitSpeed("player") or nil
+	if type(speed) == "number" and speed >= TAXI_SPEED_THRESHOLD then
+		flight.fast = true
+	end
+
+	local offTaxi = not isOnTaxi()
+	local offBySpeed = flight.fast and type(speed) == "number" and speed < TAXI_SPEED_THRESHOLD
+	if offTaxi or offBySpeed then
+		self:Finish(false)
+		return
+	end
+
+	self:Render()
+end
+
+function Flights:Finish(discard)
+	self:StopTicker()
+	local flight = self.flight
+	self.flight = nil
+	self.db.char.flight = nil
+	self:Render()
+
+	if flight and not discard then
+		local elapsed = GetTime() - flight.start
+		local reason = Logic.Land(self.db.global, flight, elapsed)
+		if self.db.profile.chat then
+			ns.addon:Print(Logic.LandingText(flight.to, elapsed, reason))
+		end
+	end
+end
+
+function Flights:Interrupt(code)
+	if self.flight then
+		Logic.Flag(self.flight, code)
+	end
+end
+
+function Flights:PLAYER_CONTROL_LOST()
+	if isOnTaxi() then
+		self:StartFlight()
+	end
+end
+
+function Flights:PLAYER_CONTROL_GAINED()
+	if self.flight and not isOnTaxi() then
+		self:Finish(false)
+	end
+end
+
+function Flights:UI_ERROR_MESSAGE(_, errorType, message)
+	if issecretvalue(errorType) or issecretvalue(message) then
+		return
+	end
+	if not self.picked or self.flight then
+		return
+	end
+
+	for _, name in ipairs(TAXI_ERRORS) do
+		local text = _G[name]
+		if type(text) == "string" and (message == text or (type(errorType) == "string" and errorType == text)) then
+			self.picked = nil
+			self:StopWaiting()
+			return
+		end
+	end
+end
+
+function Flights:PLAYER_ENTERING_WORLD(_, isInitialLogin, isReloadingUi)
+	self.picked = nil
+
+	if self.flight then
+		Logic.Flag(self.flight, "loading")
+		if not isOnTaxi() then
+			self:Finish(false)
+		end
+		return
+	end
+
+	local saved = self.db.char.flight
+	if not saved then
+		return
+	end
+
+	local resumed = Logic.Resume(saved, time(), GetTime(), isOnTaxi(), isInitialLogin, isReloadingUi)
+	if resumed then
+		self.flight = resumed
+		self:StartTicker()
+		self:Render()
+	else
+		self.db.char.flight = nil
+	end
+end
+
+function Flights:Clock()
+	local use24 = api(GetCVarBool) and GetCVarBool("timeMgrUseMilitaryTime") == true
+
+	if api(GetCVarBool) and GetCVarBool("timeMgrUseLocalTime") then
+		local t = date("*t")
+		if type(t) ~= "table" then
+			return nil
+		end
+		return { h = t.hour, m = t.min, s = t.sec, use24 = use24 }
+	end
+
+	if api(GetGameTime) then
+		local h, m = GetGameTime()
+		if type(h) ~= "number" or type(m) ~= "number" then
+			return nil
+		end
+		return { h = h, m = m, s = 0, use24 = use24 }
+	end
+
+	return nil
+end
+
+function Flights:Render()
+	local profile = self.db.profile
+	if not self:IsEnabled() or not profile.bar then
+		Bar:Hide()
+		return
+	end
+
+	local flight = self.flight
+	if flight then
+		local elapsed = GetTime() - flight.start
+		local view = Logic.View(flight, elapsed, {
+			tenths = profile.tenths,
+			clock = profile.arrival and self:Clock() or nil,
+		})
+		Bar:Render(view)
+		return
+	end
+
+	if ns.Mover:IsUnlocked() then
+		Bar:Render({
+			title = "Flight timer",
+			time = "1:23",
+			arrival = profile.arrival and "2:32 PM" or nil,
+			progress = 0.6,
+		})
+		return
+	end
+
+	Bar:Hide()
+end
+
+function Flights:ResetBarPosition()
+	self.db.profile.barPosition = { point = "TOP", x = 0, y = -120 }
+	Bar:Layout()
+	self:Render()
+end
+
+function Flights:PrintStatus()
+	if not self:IsEnabled() then
+		ns.addon:Print("Flights: disabled")
+		return
+	end
+
+	local flight = self.flight
+	if not flight then
+		local nRoutes, nLegacy = Logic.Counts(self.db.global)
+		ns.addon:Print(string.format("Flights: idle, %d routes learned, %d legacy times", nRoutes, nLegacy))
+		return
+	end
+
+	local elapsed = GetTime() - flight.start
+	local view = Logic.View(flight, elapsed, { tenths = self.db.profile.tenths })
+
+	local line
+	if flight.est then
+		line = string.format(
+			"Flights: to %s, %s elapsed, %s left (%s)",
+			view.title,
+			Logic.Format(elapsed),
+			view.time,
+			flight.source
+		)
+	else
+		line = string.format("Flights: to %s, %s elapsed, route not flown yet", view.title, Logic.Format(elapsed))
+	end
+
+	if flight.reason then
+		line = line .. ", " .. Logic.REASONS[flight.reason]
+	end
+
+	ns.addon:Print(line)
+end
+
+function Flights:PrintRoutes()
+	local lines = Logic.RouteLines(self.db.global)
+	if #lines == 0 then
+		ns.addon:Print("Flights: no routes learned")
+		return
+	end
+
+	ns.addon:Print("Flights: " .. #lines .. " routes")
+	for _, line in ipairs(lines) do
+		ns.addon:Print(line)
+	end
+end
+
+function Flights:Slash(arg)
+	local input = (arg or ""):gsub("%s+", " ")
+
+	if input == "status" then
+		self:PrintStatus()
+	elseif input == "routes" then
+		self:PrintRoutes()
+	elseif input == "forget all" then
+		Logic.ForgetAll(self.db.global)
+		ns.addon:Print("Flights: forgot all learned flight times")
+	elseif input == "resetpos" then
+		self:ResetBarPosition()
+		ns.addon:Print("Flights: bar position reset")
+	else
+		ns.addon:Print("Usage: /mui flight status|routes|forget all|resetpos")
+	end
+end
+
 function Flights:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("Flights", defaults)
+	Logic.Migrate(self.db.global)
 	self:SetEnabledState(self.db.profile.enabled)
+
 	self.slotIDs = {}
 	self.hookedButtons = setmetatable({}, { __mode = "k" })
 	self.hookedPins = setmetatable({}, { __mode = "k" })
 	self.picked = nil
 	self.flight = nil
-	self:CreateBar()
-	self:LayoutBar()
+
+	Bar:Init(self)
+
 	if hooksecurefunc and api(TakeTaxiNode) then
 		hooksecurefunc("TakeTaxiNode", function(slot)
 			self:OnTakeTaxiNode(slot)
 		end)
 	end
+	if hooksecurefunc and api(TaxiRequestEarlyLanding) then
+		hooksecurefunc("TaxiRequestEarlyLanding", function()
+			self:Interrupt("early")
+		end)
+	end
+	if hooksecurefunc and type(C_SummonInfo) == "table" and api(C_SummonInfo.ConfirmSummon) then
+		hooksecurefunc(C_SummonInfo, "ConfirmSummon", function()
+			self:Interrupt("interrupted")
+		end)
+	end
+
+	ns.addon:RegisterSlash("flight", function(arg)
+		self:Slash(arg)
+	end)
 end
 
 function Flights:OnEnable()
@@ -460,47 +621,32 @@ function Flights:OnEnable()
 	self:RegisterEvent("PLAYER_CONTROL_GAINED")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
 	self:RegisterEvent("TAXIMAP_OPENED", "HookTooltipSources")
+	self:RegisterEvent("UI_ERROR_MESSAGE")
 	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", function()
-		self:RenderBar()
+		self:Render()
 	end)
-	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "LayoutBar")
+	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", function()
+		Bar:Layout()
+	end)
 	self:HookTooltipSources()
-	self:LayoutBar()
+	Bar:Layout()
 end
 
 function Flights:OnDisable()
 	self:StopWaiting()
 	self.picked = nil
-	self:FinishFlight(true)
-	if self.bar then
-		self.bar:Hide()
-	end
-end
-
-function Flights:PLAYER_CONTROL_LOST()
-	if api(UnitOnTaxi) and UnitOnTaxi("player") then
-		self:StartFlight()
-	end
-end
-
-function Flights:PLAYER_CONTROL_GAINED()
-	if self.flight and (not api(UnitOnTaxi) or not UnitOnTaxi("player")) then
-		self:FinishFlight(false)
-	end
-end
-
-function Flights:PLAYER_ENTERING_WORLD()
-	if self.flight and (not api(UnitOnTaxi) or not UnitOnTaxi("player")) then
-		self:FinishFlight(false)
-	end
-	self.picked = nil
+	self:Finish(true)
+	Bar:Hide()
 end
 
 function Flights:Refresh()
 	if self.db.profile.enabled then
 		if self:IsEnabled() then
-			self:LayoutBar()
-			self:RenderBar()
+			Bar:Layout()
+			if self.flight then
+				self:StartTicker()
+			end
+			self:Render()
 		else
 			self:Enable()
 		end
@@ -510,49 +656,7 @@ function Flights:Refresh()
 end
 
 function Flights:GetTabOptions()
-	local f = self
-	local function get(key)
-		return function()
-			return f.db.profile[key]
-		end
-	end
-	local function set(key)
-		return function(_, value)
-			f.db.profile[key] = value
-			f:Refresh()
-		end
-	end
-
-	return {
-		type = "group",
-		name = "Flights",
-		args = {
-			enabled = {
-				type = "toggle",
-				name = "Enabled",
-				order = 1,
-				desc = "Tracks and learns flight times",
-				get = get("enabled"),
-				set = set("enabled"),
-			},
-			bar = {
-				type = "toggle",
-				name = "Countdown bar",
-				order = 2,
-				desc = "Shows time remaining while on a taxi",
-				get = get("bar"),
-				set = set("bar"),
-			},
-			tooltip = {
-				type = "toggle",
-				name = "Tooltip times",
-				order = 3,
-				desc = "Shows estimated flight time on flight-map nodes",
-				get = get("tooltip"),
-				set = set("tooltip"),
-			},
-		},
-	}
+	return ns.FlightOptions.Build(self)
 end
 
 function Flights:GetDebugChecks()
@@ -589,19 +693,25 @@ function Flights:GetDebugChecks()
 			end,
 		},
 		{
+			name = "hooks",
+			run = function()
+				local hasEarlyLanding = api(TaxiRequestEarlyLanding)
+				local hasConfirmSummon = type(C_SummonInfo) == "table" and api(C_SummonInfo.ConfirmSummon)
+				return "INFO", hasEarlyLanding == true, hasConfirmSummon == true
+			end,
+		},
+		{
 			name = "flight",
 			run = function(ctx)
 				if ctx.enabled == false then
 					return "SKIP", "module disabled"
 				end
 				if not self.flight then
-					local learned = 0
-					for _ in pairs(self.db.global.times) do
-						learned = learned + 1
-					end
-					return "INFO", "idle", learned, self.db.global.factor, self.db.global.pace
+					local nRoutes, nLegacy = Logic.Counts(self.db.global)
+					return "INFO", "idle", nRoutes, nLegacy, self.db.global.factor, self.db.global.pace
 				end
-				return "INFO", self.flight.key, self.flight.est, self.flight.about == true
+				local flight = self.flight
+				return "INFO", flight.key, flight.est, flight.source, flight.reason or "recordable"
 			end,
 		},
 	}

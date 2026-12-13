@@ -14,12 +14,13 @@ enabled on its own, and they all share one look and one options window.
 | CooldownVoice  | Announces tracked spells coming off cooldown by voice or sound       |
 | DamageMeter    | Multi-window damage, healing, interrupt, dispel and death meter      |
 | EnemySpotter   | Lists nearby enemy players and alerts on a kill-on-sight list        |
-| Flights        | Learnt flight path helper with auto-taxi routing and quality-of-life travel prompts (automations off by default) |
+| Flights        | Flight timer with a countdown bar, arrival clock, learned per-route times, flight-map tooltip times and landing messages |
 | GearAdvisor    | Scores items against your equipped gear for each spec of your class using MerrinxUI's own leveling stat weights, in item tooltips and as a marker on bag upgrades (Enhance QoL tab "Gear", off by default) |
 | Guild          | Guild roster and social helpers, including Guild Games tooling and quick interactions |
 | HideBlizzard   | Hides the Blizzard frames that MerrinxUI replaces                    |
 | InfoBar        | Compact status bar with configurable elements for time, location, mail and character info |
 | Interface      | Interface convenience toggles and automation helpers for common UI chores (automations off by default) |
+| IRS            | Ironforge Revenue Service: reads Blizzard gold and activity statistics for you and inspected players, keeps a capture history per character, and shows a risk factor and a copyable report (Enhance QoL tab, off by default) |
 | Library        | Library book helper that tracks discovered books and can automate reads (automations off by default) |
 | Loot           | Loot quality-of-life helpers for quick pickup and cleanup workflows (automations off by default) |
 | LootRolls      | Shows who chose Need (main or off spec), Greed or Pass on every group loot roll, their rolls, the winner and loot won this instance (always on in party and raid) |
@@ -32,7 +33,7 @@ enabled on its own, and they all share one look and one options window.
 | Professions    | Profession levelling guides                                          |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
 | RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
-| Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, Library, Loot, LowRank, Merchant, MouseCircle, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Enhance        | Enhance QoL page with tabs: Performance, BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |
@@ -65,6 +66,8 @@ on the world map.
 | =/mui play=                | Toggle Guild Games play mode               |
 | =/mui hop=                 | Hop to another layer (needs MerrinxUI_LayerHop) |
 | =/mui kos [name]=          | Add your target or a name to the kill list |
+| =/mui flight status=, =routes=, =forget all=, =resetpos= | Show the current flight, list learned routes, forget learned times, or reset the bar position |
+| =/mui irs=, =/mui irs me/target/refresh/history/status/close= | Open IRS for your target or yourself, capture yourself or your target, refresh, show history, show request status, or close |
 
 * License
 MerrinxUI is licensed under GPL-3.0-or-later; see =MerrinxUI/LICENSE.txt= in release builds.

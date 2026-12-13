@@ -10,6 +10,7 @@ local TABS = {
 	"Flights",
 	"GearAdvisor",
 	"Interface",
+	"IRS",
 	"Library",
 	"Loot",
 	"LowRank",
