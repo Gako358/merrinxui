@@ -103,6 +103,7 @@ Modules\QoLData\LibraryBooks.lua
 Modules\QoLData\FlightPaths.lua
 Modules\QoLData\PetTraining.lua
 Modules\QoLData\Disenchant.lua
+Modules\QoLData\Transports.lua
 Modules\MerchantLogic.lua
 Modules\Merchant.lua
 Modules\QuestLogic.lua
@@ -128,6 +129,8 @@ Modules\IRSWindow.lua
 Modules\IRS.lua
 Modules\LibraryLogic.lua
 Modules\Library.lua
+Modules\TransportLogic.lua
+Modules\Transports.lua
 Modules\PetTrainingLogic.lua
 Modules\PetTraining.lua
 Modules\InfoBarLogic.lua
@@ -142,8 +145,13 @@ Modules\GuildGamesLogic.lua
 Modules\GuildGames.lua
 Modules\Enhance.lua
 Modules\CooldownManagerLogic.lua
+Modules\CooldownManagerProcLogic.lua
+Modules\CooldownManagerTimerLogic.lua
 Modules\CooldownManagerIcons.lua
 Modules\CooldownManagerAuras.lua
+Modules\CooldownManagerProcs.lua
+Modules\CooldownManagerTimers.lua
+Modules\CooldownManagerSounds.lua
 Modules\CooldownManagerOptions.lua
 Modules\CooldownManager.lua
 Modules\RaidFrameLogic.lua

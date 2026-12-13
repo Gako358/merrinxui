@@ -23,6 +23,7 @@ local TABS = {
 	"RangeText",
 	"Social",
 	"SpellHistory",
+	"Transports",
 	"Warnings",
 	"Windows",
 	"XPBar",

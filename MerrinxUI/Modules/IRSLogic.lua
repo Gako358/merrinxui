@@ -506,3 +506,27 @@ function IRSLogic.Wait(t, now)
 	end
 	return math.ceil(remaining)
 end
+
+IRSLogic.COMPARISON_EVENT = "INSPECT_ACHIEVEMENT_READY"
+
+function IRSLogic.MuteComparison(frame)
+	if
+		type(frame) ~= "table"
+		or type(frame.IsEventRegistered) ~= "function"
+		or type(frame.UnregisterEvent) ~= "function"
+	then
+		return false
+	end
+	if not frame:IsEventRegistered(IRSLogic.COMPARISON_EVENT) then
+		return false
+	end
+	frame:UnregisterEvent(IRSLogic.COMPARISON_EVENT)
+	return true
+end
+
+function IRSLogic.RestoreComparison(frame, muted)
+	if muted and type(frame) == "table" and type(frame.RegisterEvent) == "function" then
+		frame:RegisterEvent(IRSLogic.COMPARISON_EVENT)
+	end
+	return false
+end

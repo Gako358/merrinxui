@@ -5,7 +5,8 @@ ns.CooldownManagerLogic = CooldownManagerLogic
 
 local L = CooldownManagerLogic
 
-L.FIXED_BARS = { "cooldowns", "utility", "buffs" }
+L.FIXED_BARS = { "cooldowns", "utility", "buffs", "customBuffs" }
+L.NO_SOUND = "None"
 L.MAX_CUSTOM_BARS = 5
 L.CUSTOM_KEYS = { "custom1", "custom2", "custom3", "custom4", "custom5" }
 L.KINDS = { cooldown = "Cooldowns (spells, items, trinkets)", buff = "Buffs" }
@@ -19,6 +20,7 @@ L.RANGES = {
 	perRow = { min = 1, max = 20, step = 1 },
 	maxIcons = { min = 1, max = 40, step = 1 },
 	fontSize = { min = 6, max = 24, step = 1 },
+	duration = { min = 1, max = 3600 },
 }
 L.BAR_FIELDS = {
 	enabled = true,
@@ -103,6 +105,25 @@ L.DEFAULT_BARS = {
 		maxIcons = 8,
 		onlyMine = false,
 		position = { point = "CENTER", x = 0, y = -150 },
+	},
+	customBuffs = {
+		kind = "timer",
+		name = "Custom Buffs",
+		enabled = true,
+		visibility = "always",
+		iconSize = 32,
+		spacing = 2,
+		perRow = 8,
+		orientation = "HORIZONTAL",
+		growX = "RIGHT",
+		growY = "DOWN",
+		showCountdown = true,
+		showGCD = false,
+		desaturate = true,
+		procGlow = true,
+		maxIcons = 8,
+		onlyMine = false,
+		position = { point = "CENTER", x = 0, y = -100 },
 	},
 }
 
@@ -207,12 +228,29 @@ local function enumOr(value, choices, fallback)
 	return fallback
 end
 
+local function cleanSound(sound)
+	if type(sound) ~= "string" or sound == "" or sound == L.NO_SOUND then
+		return nil
+	end
+	return sound
+end
+
 local function copyEntry(entry)
 	if type(entry) ~= "table" then
 		return nil
 	end
-	if entry.type == "spell" or entry.type == "buff" then
-		return { type = entry.type, id = entry.id, name = entry.name }
+	if entry.type == "spell" then
+		return { type = "spell", id = entry.id, name = entry.name }
+	elseif entry.type == "buff" then
+		return { type = "buff", id = entry.id, name = entry.name, sound = cleanSound(entry.sound) }
+	elseif entry.type == "timer" then
+		return {
+			type = "timer",
+			id = entry.id,
+			name = entry.name,
+			duration = entry.duration,
+			sound = cleanSound(entry.sound),
+		}
 	elseif entry.type == "item" then
 		return { type = "item", id = entry.id }
 	elseif entry.type == "slot" then
@@ -406,6 +444,7 @@ function L.EnsureClass(profile, class)
 	state.seeded = state.seeded == true
 	state.lists = type(state.lists) == "table" and state.lists or {}
 	state.enchants = type(state.enchants) == "table" and state.enchants or {}
+	state.dismissedProcs = type(state.dismissedProcs) == "table" and state.dismissedProcs or {}
 	return state
 end
 
@@ -486,7 +525,7 @@ function L.EntryKey(entry)
 		return nil
 	end
 
-	if entry.type == "spell" or entry.type == "buff" then
+	if entry.type == "spell" or entry.type == "buff" or entry.type == "timer" then
 		local lower = L.Lower(entry.name)
 		if lower then
 			return entry.type .. ":" .. lower
@@ -529,6 +568,21 @@ function L.ValidEntry(entry, kind)
 		if not id and not name then
 			return false, "invalid"
 		end
+	elseif t == "timer" then
+		local id = positiveInteger(entry.id)
+		local name = L.Lower(entry.name)
+		if not id and not name then
+			return false, "invalid"
+		end
+		local duration = entry.duration
+		if
+			type(duration) ~= "number"
+			or duration ~= duration
+			or duration < L.RANGES.duration.min
+			or duration > L.RANGES.duration.max
+		then
+			return false, "invalid"
+		end
 	elseif t == "item" then
 		if not positiveInteger(entry.id) then
 			return false, "invalid"
@@ -543,11 +597,15 @@ function L.ValidEntry(entry, kind)
 	end
 
 	if kind == "cooldown" then
-		if t == "buff" then
+		if t == "buff" or t == "timer" then
 			return false, "wrong kind"
 		end
 	elseif kind == "buff" then
 		if t ~= "buff" then
+			return false, "wrong kind"
+		end
+	elseif kind == "timer" then
+		if t ~= "timer" then
 			return false, "wrong kind"
 		end
 	end
@@ -561,6 +619,8 @@ local function validAnyEntry(entry)
 	end
 	if entry.type == "buff" then
 		return L.ValidEntry(entry, "buff")
+	elseif entry.type == "timer" then
+		return L.ValidEntry(entry, "timer")
 	end
 	return L.ValidEntry(entry, "cooldown")
 end
@@ -597,7 +657,7 @@ function L.AddEntry(list, entry)
 	if clean == nil then
 		return nil, "invalid"
 	end
-	if clean.type == "spell" or clean.type == "buff" then
+	if clean.type == "spell" or clean.type == "buff" or clean.type == "timer" then
 		clean.name = trim(clean.name)
 	end
 	list[#list + 1] = clean
@@ -638,6 +698,18 @@ function L.MoveEntry(list, key, delta)
 	return target
 end
 
+function L.SetEntrySound(list, key, sound)
+	local _, entry = L.FindEntry(list, key)
+	if type(entry) ~= "table" then
+		return false
+	end
+	if entry.type ~= "buff" and entry.type ~= "timer" then
+		return false
+	end
+	entry.sound = cleanSound(sound)
+	return true
+end
+
 local function parsePositiveId(value)
 	if not value:match("^%d+$") then
 		return nil
@@ -657,10 +729,48 @@ local function parseSlot(value)
 	return slot
 end
 
+local function parseTimerToken(token)
+	local head, durText = token:match("^(.-)%s*=%s*([%d%.]+)$")
+	if not head then
+		head, durText = token:match("^(.-)%s+([%d%.]+)$")
+	end
+	if not head or head == "" then
+		return nil, "timer needs a duration, e.g. 12345 15 or Name=15"
+	end
+
+	local duration = tonumber(durText)
+	if not duration or duration < L.RANGES.duration.min or duration > L.RANGES.duration.max then
+		return nil, "duration must be 1-3600 seconds"
+	end
+
+	head = trim(head) or ""
+	local prefix, rest = head:match("^([%a]+)%s*:%s*(.-)%s*$")
+	if prefix and string.lower(prefix) == "spell" then
+		head = rest
+	end
+	if head == "" then
+		return nil, "timer needs a duration, e.g. 12345 15 or Name=15"
+	end
+
+	if head:match("^%d+$") then
+		local id = tonumber(head)
+		if not id or id <= 0 then
+			return nil, "invalid ID"
+		end
+		return { type = "timer", id = id, duration = duration }
+	end
+
+	return { type = "timer", name = head, duration = duration }
+end
+
 function L.ParseToken(text, kind)
 	local token = trim(text)
 	if not token then
 		return nil, "empty"
+	end
+
+	if kind == "timer" then
+		return parseTimerToken(token)
 	end
 
 	local tokenLower = string.lower(token)
@@ -808,6 +918,23 @@ function L.EntryLabel(entry, displayName)
 			return trim(entry.name)
 		end
 		return "Buff " .. tostring(entry.id)
+	elseif entry.type == "timer" then
+		local base
+		if label then
+			base = label
+		elseif trim(entry.name) then
+			base = trim(entry.name)
+		else
+			base = "Spell " .. tostring(entry.id)
+		end
+		local duration = entry.duration
+		local durationText
+		if type(duration) == "number" and duration % 1 == 0 then
+			durationText = string.format("%d", duration)
+		else
+			durationText = string.format("%.1f", duration)
+		end
+		return base .. " (" .. durationText .. "s)"
 	end
 	return ""
 end
@@ -1007,7 +1134,7 @@ local function collectId(set, value)
 	end
 end
 
-function L.CollectIds(trainingData, buffs, classSpells)
+function L.CollectIds(trainingData, buffs, classSpells, extraIds)
 	local set = {}
 
 	if type(trainingData) == "table" then
@@ -1068,6 +1195,12 @@ function L.CollectIds(trainingData, buffs, classSpells)
 					end
 				end
 			end
+		end
+	end
+
+	if type(extraIds) == "table" then
+		for _, id in ipairs(extraIds) do
+			collectId(set, id)
 		end
 	end
 
@@ -1163,6 +1296,89 @@ function L.BuffSpellIds(entries, families)
 	end
 
 	return spellIds, unresolved, count
+end
+
+function L.SoundMap(lists, families)
+	local bySpell = {}
+	local byName = {}
+
+	local familyByName = type(families) == "table" and families.byName or {}
+	local nameById = type(families) == "table" and families.nameById or {}
+
+	if type(lists) == "table" then
+		for _, group in ipairs(lists) do
+			local entries = type(group) == "table" and group.entries or nil
+			local onlyMine = type(group) == "table" and group.onlyMine == true
+			if type(entries) == "table" then
+				for _, entry in ipairs(entries) do
+					if entry.type == "buff" and type(entry.sound) == "string" then
+						local mapping = { sound = entry.sound, onlyMine = onlyMine }
+						local id = positiveInteger(entry.id)
+						if id then
+							local familyName = nameById[id]
+							local family = familyName and familyByName[familyName] or nil
+							if family then
+								for _, familyId in ipairs(family) do
+									if bySpell[familyId] == nil then
+										bySpell[familyId] = mapping
+									end
+								end
+							elseif bySpell[id] == nil then
+								bySpell[id] = mapping
+							end
+						end
+
+						local lower = L.Lower(entry.name)
+						if lower and familyByName[lower] then
+							for _, familyId in ipairs(familyByName[lower]) do
+								if bySpell[familyId] == nil then
+									bySpell[familyId] = mapping
+								end
+							end
+						elseif lower and not id and byName[lower] == nil then
+							byName[lower] = mapping
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return { bySpell = bySpell, byName = byName }
+end
+
+function L.AddedSounds(auras, map)
+	local out = {}
+	if type(auras) ~= "table" or type(map) ~= "table" then
+		return out
+	end
+
+	local bySpell = type(map.bySpell) == "table" and map.bySpell or {}
+	local byName = type(map.byName) == "table" and map.byName or {}
+	local seenSpell = {}
+	local seenSound = {}
+
+	for _, aura in ipairs(auras) do
+		local spellId = positiveInteger(aura.spellId)
+		if not spellId or not seenSpell[spellId] then
+			local mapping = spellId and bySpell[spellId] or nil
+			if not mapping then
+				local lower = L.Lower(aura.name)
+				mapping = lower and byName[lower] or nil
+			end
+			if mapping and (mapping.onlyMine ~= true or aura.fromPlayer == true) then
+				if not seenSound[mapping.sound] then
+					seenSound[mapping.sound] = true
+					out[#out + 1] = mapping.sound
+				end
+			end
+			if spellId then
+				seenSpell[spellId] = true
+			end
+		end
+	end
+
+	return out
 end
 
 function L.SeedEntries(classSpells, nameOf, baseCooldownMs)
@@ -1306,7 +1522,14 @@ function L.SanitizeProfile(profile)
 	if type(profile.classes) == "table" then
 		for class, state in pairs(profile.classes) do
 			if type(state) == "table" then
-				local out = { seeded = state.seeded == true, lists = {}, enchants = {} }
+				local out = { seeded = state.seeded == true, lists = {}, enchants = {}, dismissedProcs = {} }
+				if type(state.dismissedProcs) == "table" then
+					for key, value in pairs(state.dismissedProcs) do
+						if type(key) == "string" and value == true then
+							out.dismissedProcs[key] = true
+						end
+					end
+				end
 				if type(state.lists) == "table" then
 					for barKey, list in pairs(state.lists) do
 						local bar = bars[barKey]

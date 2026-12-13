@@ -25,6 +25,7 @@ describe("Enhance", function()
 			RangeText = true,
 			Social = true,
 			SpellHistory = true,
+			Transports = true,
 			Warnings = true,
 			Windows = true,
 			XPBar = true,
@@ -85,20 +86,21 @@ describe("Enhance", function()
 			"RangeText",
 			"Social",
 			"SpellHistory",
+			"Transports",
 			"Warnings",
 			"Windows",
 			"XPBar",
 		}, requested)
 	end)
 
-	it("orders the 22 present modules alphabetically with LayerHop absent", function()
+	it("orders the 23 present modules alphabetically with LayerHop absent", function()
 		local options = Enhance:GetOptions()
 		local args = options.args
 		local names = {}
 		for name in pairs(args) do
 			names[#names + 1] = name
 		end
-		assert.are.equal(22, #names)
+		assert.are.equal(23, #names)
 		assert.is_nil(args.LayerHop)
 		assert.are.equal(1, args.BuffReminders.order)
 		assert.are.equal(2, args.CastBars.order)
@@ -119,9 +121,10 @@ describe("Enhance", function()
 		assert.are.equal(17, args.RangeText.order)
 		assert.are.equal(18, args.Social.order)
 		assert.are.equal(19, args.SpellHistory.order)
-		assert.are.equal(20, args.Warnings.order)
-		assert.are.equal(21, args.Windows.order)
-		assert.are.equal(22, args.XPBar.order)
+		assert.are.equal(20, args.Transports.order)
+		assert.are.equal(21, args.Warnings.order)
+		assert.are.equal(22, args.Windows.order)
+		assert.are.equal(23, args.XPBar.order)
 	end)
 
 	it("slots LayerHop alphabetically when present", function()
@@ -129,7 +132,7 @@ describe("Enhance", function()
 		local options = Enhance:GetOptions()
 		assert.are.equal(8, options.args.LayerHop.order)
 		assert.are.equal(9, options.args.Library.order)
-		assert.are.equal(23, options.args.XPBar.order)
+		assert.are.equal(24, options.args.XPBar.order)
 	end)
 
 	it("sorts by the displayed tab name", function()

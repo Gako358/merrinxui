@@ -14,17 +14,18 @@ local Registry = LibStub("AceConfigRegistry-3.0")
 local APP_NAME = "MerrinxUI"
 local OPTIONS_UI_NAME = "MerrinxUI-1.0"
 
-local FIXED_TAB_KEYS = { "general", "cooldowns", "utility", "buffs" }
+local FIXED_TAB_KEYS = { "general", "cooldowns", "utility", "buffs", "customBuffs" }
 local TAB_ORDER = {
 	general = 1,
 	cooldowns = 2,
 	utility = 3,
 	buffs = 4,
-	custom1 = 5,
-	custom2 = 6,
-	custom3 = 7,
-	custom4 = 8,
-	custom5 = 9,
+	customBuffs = 5,
+	custom1 = 6,
+	custom2 = 7,
+	custom3 = 8,
+	custom4 = 9,
+	custom5 = 10,
 }
 
 local TAB_FALLBACKS = {
@@ -32,6 +33,7 @@ local TAB_FALLBACKS = {
 	cooldowns = "Cooldowns",
 	utility = "Utility",
 	buffs = "Buffs",
+	customBuffs = "Custom Buffs",
 	custom1 = "Custom 1",
 	custom2 = "Custom 2",
 	custom3 = "Custom 3",
@@ -69,9 +71,25 @@ local function selectedEntryKey(module, key)
 	return nil
 end
 
+local function selectedEntry(module, key)
+	local selected = selectedEntryKey(module, key)
+	if not selected then
+		return nil
+	end
+	for _, entry in ipairs(module:Entries(key)) do
+		if L.EntryKey(entry) == selected then
+			return entry
+		end
+	end
+	return nil
+end
+
 local function kindUsage(kind)
 	if kind == "buff" then
 		return "Spell ID or spell name. Example: buff:21562, 21562, Power Word: Fortitude"
+	end
+	if kind == "timer" then
+		return "Spell ID or name with duration in seconds. Example: 12345 15, Power Word: Shield=30"
 	end
 	return "Spell, item or trinket slot. Example: spell:116, item:19019, slot:13"
 end
@@ -331,12 +349,36 @@ local function entriesGroup(module, key)
 				end,
 				order = 5,
 			},
+			sound = {
+				type = "select",
+				name = "Sound",
+				desc = "Plays when this buff newly appears or the timer starts; silent while auras are hidden",
+				order = 6,
+				values = function()
+					return ns.Media:SoundValues()
+				end,
+				hidden = function()
+					local entry = selectedEntry(module, key)
+					return not (entry and (entry.type == "buff" or entry.type == "timer"))
+				end,
+				get = function()
+					local entry = selectedEntry(module, key)
+					return entry and entry.sound or ns.Media.NO_SOUND
+				end,
+				set = function(_, value)
+					local entryKey = selectedEntryKey(module, key)
+					if entryKey and module:SetEntrySound(key, entryKey, value) then
+						ns.Media:PlaySound(value)
+						notifyChange()
+					end
+				end,
+			},
 			list = {
 				type = "description",
 				name = function()
 					return entryListText(module, key)
 				end,
-				order = 6,
+				order = 7,
 			},
 			unresolved = {
 				type = "description",
@@ -346,7 +388,7 @@ local function entriesGroup(module, key)
 				hidden = function()
 					return #module:Unresolved(key) == 0
 				end,
-				order = 7,
+				order = 8,
 			},
 		},
 	}
@@ -509,7 +551,7 @@ local function layoutGroup(module, key)
 				step = L.RANGES.maxIcons.step,
 				hidden = function()
 					local bar = barFor(module, key)
-					return not (bar and bar.kind == "buff")
+					return not (bar and (bar.kind == "buff" or bar.kind == "timer"))
 				end,
 				get = function()
 					return getField("maxIcons")
@@ -767,6 +809,7 @@ function Options.Build(module)
 			cooldowns = barTab(module, "cooldowns"),
 			utility = barTab(module, "utility"),
 			buffs = barTab(module, "buffs"),
+			customBuffs = barTab(module, "customBuffs"),
 			custom1 = barTab(module, "custom1"),
 			custom2 = barTab(module, "custom2"),
 			custom3 = barTab(module, "custom3"),

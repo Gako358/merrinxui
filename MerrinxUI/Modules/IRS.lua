@@ -61,6 +61,10 @@ local function releaseComparisonSlot()
 	pcall(ClearAchievementComparisonUnit)
 end
 
+local function comparisonFrame()
+	return _G.AchievementFrameComparison
+end
+
 function IRS:Character(guid)
 	if type(guid) ~= "string" then
 		return nil
@@ -123,12 +127,32 @@ function IRS:ForgetAll()
 	Window:Refresh()
 end
 
+function IRS:MuteComparison()
+	if not self.comparisonMuted then
+		self.comparisonMuted = Logic.MuteComparison(comparisonFrame())
+	end
+end
+
+function IRS:RestoreComparison(deferred)
+	if deferred then
+		C_Timer.After(0, function()
+			if not self.throttle.pending then
+				self.comparisonMuted = Logic.RestoreComparison(comparisonFrame(), self.comparisonMuted)
+			end
+		end)
+		return
+	end
+	self.comparisonMuted = Logic.RestoreComparison(comparisonFrame(), self.comparisonMuted)
+end
+
 function IRS:Send(guid, unit)
+	self:MuteComparison()
 	self.ownCall = true
 	local ok = pcall(SetAchievementComparisonUnit, unit)
 	self.ownCall = false
 
 	if not ok then
+		self:RestoreComparison()
 		Logic.Cancel(self.throttle)
 		ns.addon:Print("IRS: comparison request failed")
 		Window:SetStatus(nil)
@@ -259,6 +283,7 @@ function IRS:Tick()
 
 	if action == "timeout" then
 		releaseComparisonSlot()
+		self:RestoreComparison(true)
 		ns.addon:Print("IRS: no reply after 15s")
 		Window:SetStatus("No reply after 15s")
 	elseif action == "send" then
@@ -299,6 +324,8 @@ function IRS:INSPECT_ACHIEVEMENT_READY(_, guid)
 		ns.addon:Print("IRS: no statistics were returned for " .. name)
 		Window:SetStatus("No statistics returned")
 	end
+
+	self:RestoreComparison(true)
 end
 
 function IRS:PLAYER_TARGET_CHANGED()
@@ -309,6 +336,7 @@ function IRS:PLAYER_TARGET_CHANGED()
 
 	if pendingCleared then
 		releaseComparisonSlot()
+		self:RestoreComparison(true)
 	end
 
 	if pendingCleared or queuedCleared then
@@ -321,6 +349,7 @@ function IRS:PLAYER_LOGOUT()
 	if Logic.Cancel(self.throttle) then
 		releaseComparisonSlot()
 	end
+	self:RestoreComparison()
 end
 
 function IRS:ShowInspectButton()
@@ -395,6 +424,21 @@ function IRS:AttachInspect()
 	end)
 end
 
+function IRS:AttachAchievementUI()
+	if self.attachedAchievementUI then
+		return
+	end
+	if type(EventUtil) ~= "table" or type(EventUtil.ContinueOnAddOnLoaded) ~= "function" then
+		return
+	end
+	self.attachedAchievementUI = true
+	EventUtil.ContinueOnAddOnLoaded("Blizzard_AchievementUI", function()
+		if self:IsEnabled() and self.throttle.pending then
+			self:MuteComparison()
+		end
+	end)
+end
+
 function IRS:Slash(arg)
 	local verb = (arg or ""):match("^%s*(.-)%s*$"):lower()
 
@@ -433,6 +477,8 @@ function IRS:OnInitialize()
 	self.throttle = Logic.NewThrottle()
 	self.ownCall = false
 	self.attached = false
+	self.attachedAchievementUI = false
+	self.comparisonMuted = false
 
 	Window:Init(self)
 
@@ -440,6 +486,7 @@ function IRS:OnInitialize()
 		hooksecurefunc("SetAchievementComparisonUnit", function()
 			if not self.ownCall then
 				Logic.Foreign(self.throttle, GetTime())
+				self:RestoreComparison()
 				self:StartTicker()
 			end
 		end)
@@ -459,6 +506,7 @@ function IRS:OnEnable()
 	end)
 
 	self:AttachInspect()
+	self:AttachAchievementUI()
 	Window:Layout()
 	self:ShowInspectButton()
 end
@@ -467,6 +515,7 @@ function IRS:OnDisable()
 	if Logic.Cancel(self.throttle) then
 		releaseComparisonSlot()
 	end
+	self:RestoreComparison()
 	self:StopTicker()
 	Window:Hide()
 	self:HideInspectButton()
@@ -654,6 +703,17 @@ function IRS:GetDebugChecks()
 					end
 				end
 				return "INFO", count, snapshots
+			end,
+		},
+		{
+			name = "comparison",
+			run = function()
+				local frame = comparisonFrame()
+				local present = type(frame) == "table"
+				local registered = present
+					and type(frame.IsEventRegistered) == "function"
+					and frame:IsEventRegistered(Logic.COMPARISON_EVENT) == true
+				return "INFO", present, registered, self.comparisonMuted == true
 			end,
 		},
 	}

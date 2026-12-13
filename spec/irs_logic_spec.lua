@@ -292,4 +292,49 @@ describe("IRSLogic", function()
 		assert.are.equal(3, Logic.Wait(t, 102))
 		assert.are.equal(0, Logic.Wait(t, 106))
 	end)
+
+	local function fakeFrame(registered)
+		local frame = { registered = registered, calls = {} }
+		function frame:IsEventRegistered()
+			return frame.registered
+		end
+		function frame:UnregisterEvent(event)
+			table.insert(frame.calls, { "UnregisterEvent", event })
+			frame.registered = false
+		end
+		function frame:RegisterEvent(event)
+			table.insert(frame.calls, { "RegisterEvent", event })
+			frame.registered = true
+		end
+		return frame
+	end
+
+	it("exposes the comparison event name", function()
+		assert.are.equal("INSPECT_ACHIEVEMENT_READY", Logic.COMPARISON_EVENT)
+	end)
+
+	it("mutes the comparison frame only when the event is registered", function()
+		local registered = fakeFrame(true)
+		assert.is_true(Logic.MuteComparison(registered))
+		assert.are.same({ { "UnregisterEvent", "INSPECT_ACHIEVEMENT_READY" } }, registered.calls)
+
+		local unregistered = fakeFrame(false)
+		assert.is_false(Logic.MuteComparison(unregistered))
+		assert.are.same({}, unregistered.calls)
+
+		assert.is_false(Logic.MuteComparison(nil))
+		assert.is_false(Logic.MuteComparison("not a frame"))
+	end)
+
+	it("restores the comparison frame only when it was muted, always returning false", function()
+		local muted = fakeFrame(false)
+		assert.is_false(Logic.RestoreComparison(muted, true))
+		assert.are.same({ { "RegisterEvent", "INSPECT_ACHIEVEMENT_READY" } }, muted.calls)
+
+		local notMuted = fakeFrame(false)
+		assert.is_false(Logic.RestoreComparison(notMuted, false))
+		assert.are.same({}, notMuted.calls)
+
+		assert.is_false(Logic.RestoreComparison(nil, true))
+	end)
 end)

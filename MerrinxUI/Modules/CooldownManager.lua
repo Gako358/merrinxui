@@ -3,6 +3,10 @@ local addonName, ns = ...
 local L = ns.CooldownManagerLogic
 local Icons = ns.CooldownManagerIcons
 local Auras = ns.CooldownManagerAuras
+local PL = ns.CooldownManagerProcLogic
+local Procs = ns.CooldownManagerProcs
+local Timers = ns.CooldownManagerTimers
+local Sounds = ns.CooldownManagerSounds
 
 local CooldownManager = ns.addon:NewModule("CooldownManager", "AceEvent-3.0")
 
@@ -73,16 +77,22 @@ function CooldownManager:OnInitialize()
 	self.activeGlows = {}
 	self.pendingUpdate = false
 	self.pendingResolve = false
+	self.pendingSync = false
 	self.flushScheduled = false
 	self.unitEvents = CreateFrame("Frame")
-	self.unitEvents:SetScript("OnEvent", function(_, event, unit)
+	self.unitEvents:SetScript("OnEvent", function(_, event, unit, ...)
 		if unit ~= "player" then
 			return
 		end
 		if event == "UNIT_AURA" then
 			self:RefreshAuras()
+			Sounds.OnAura((...))
 		elseif event == "UNIT_INVENTORY_CHANGED" then
 			self:RefreshEnchantBars()
+			self.pendingSync = true
+			self:ScheduleFlush()
+		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+			self:OnSpellcast(select(2, ...))
 		end
 	end)
 end
@@ -105,7 +115,7 @@ function CooldownManager:OnEnable()
 	self:RegisterEvent("SPELL_UPDATE_USABLE", "RequestUpdate")
 	self:RegisterEvent("BAG_UPDATE_COOLDOWN", "RequestUpdate")
 	self:RegisterEvent("BAG_UPDATE_DELAYED", "RequestUpdate")
-	self:RegisterEvent("SPELLS_CHANGED", "RequestResolve")
+	self:RegisterEvent("SPELLS_CHANGED", "OnSpellsChanged")
 	self:RegisterEvent("GET_ITEM_INFO_RECEIVED", "RequestResolve")
 	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "OnEquipmentChanged")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD", "Rebuild")
@@ -116,6 +126,7 @@ function CooldownManager:OnEnable()
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
 	self.unitEvents:RegisterUnitEvent("UNIT_AURA", "player")
 	self.unitEvents:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+	self.unitEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 
 	self:Rebuild()
 end
@@ -126,7 +137,9 @@ function CooldownManager:OnDisable()
 	self.unitEvents:UnregisterAllEvents()
 	self.pendingUpdate = false
 	self.pendingResolve = false
+	self.pendingSync = false
 	self.flushScheduled = false
+	Timers.ClearAll()
 
 	ns.Combat:Run("CooldownManager:Disable", function()
 		for key, root in pairs(self.roots) do
@@ -171,7 +184,12 @@ function CooldownManager:Families()
 	if self.families then
 		return self.families
 	end
-	local ids = L.CollectIds(ns.SpellTrainingData, ns.BuffReminderLogic.BUFFS, ns.CooldownVoiceLogic.CLASS_SPELLS)
+	local ids = L.CollectIds(
+		ns.SpellTrainingData,
+		ns.BuffReminderLogic.BUFFS,
+		ns.CooldownVoiceLogic.CLASS_SPELLS,
+		PL.BuffIds(PL.PROCS)
+	)
 	self.families = L.BuildFamilies(ids, spellName)
 	return self.families
 end
@@ -280,6 +298,7 @@ function CooldownManager:RemoveBar(key)
 		end)
 	end
 	Auras.SetActive(key, false)
+	Timers.Clear(key)
 	self.icons[key] = nil
 	self.resolved[key] = nil
 	self.buffSpellIds[key] = nil
@@ -386,6 +405,26 @@ function CooldownManager:ResolvedEntry(key, entry)
 			end
 			return nil, "unknown buff name; use the spell ID"
 		end
+	elseif bar.kind == "timer" then
+		if entry.id then
+			local name = spellName(entry.id)
+			if name == nil then
+				return nil, "unknown spell ID"
+			end
+			return { type = "timer", id = entry.id, name = name, duration = entry.duration, sound = entry.sound }
+		end
+		if entry.name then
+			local id, name = resolvedSpellName(entry.name)
+			if id and name then
+				return { type = "timer", id = id, name = name, duration = entry.duration, sound = entry.sound }
+			end
+			local lower = L.Lower(entry.name)
+			local families = self:Families()
+			if lower and families.byName[lower] then
+				return { type = "timer", name = entry.name, duration = entry.duration, sound = entry.sound }
+			end
+			return nil, "unknown spell name; use the spell ID"
+		end
 	end
 
 	return nil, "invalid"
@@ -433,9 +472,15 @@ function CooldownManager:AddEntries(key, text)
 end
 
 function CooldownManager:RemoveEntry(key, entryKey)
-	local ok = L.RemoveEntry(self:Entries(key), entryKey)
+	local list = self:Entries(key)
+	local _, entry = L.FindEntry(list, entryKey)
+	local ok = L.RemoveEntry(list, entryKey)
 	if not ok then
 		return false
+	end
+	local bar = self:GetBar(key)
+	if entry and bar and bar.kind == "buff" then
+		PL.Dismiss(self:ClassState(), entry, PL.PROCS, self:Families())
 	end
 	if self:IsEnabled() then
 		self:ResolveBar(key)
@@ -464,7 +509,7 @@ end
 
 function CooldownManager:EntryLabel(entry)
 	local name
-	if entry.type == "spell" or entry.type == "buff" then
+	if entry.type == "spell" or entry.type == "buff" or entry.type == "timer" then
 		name = spellName(entry.id)
 	elseif entry.type == "item" then
 		name = itemName(entry.id)
@@ -507,10 +552,13 @@ function CooldownManager:Unresolved(key)
 end
 
 function CooldownManager:Reseed()
+	local state = self:ClassState()
+	PL.ClearDismissed(state)
 	local classSpells = ns.CooldownVoiceLogic
 		and ns.CooldownVoiceLogic.CLASS_SPELLS
 		and ns.CooldownVoiceLogic.CLASS_SPELLS[self.class]
-	local added = L.Seed(self:ClassState(), classSpells, spellName, GetSpellBaseCooldown, true)
+	local added = L.Seed(state, classSpells, spellName, GetSpellBaseCooldown, true)
+	added = added + self:SyncProcs()
 	ns.addon:Print("CooldownManager: reseeded " .. tostring(added) .. " entries")
 	if self:IsEnabled() then
 		self:Rebuild()
@@ -602,6 +650,17 @@ function CooldownManager:Icon(key, i)
 	return icon
 end
 
+function CooldownManager:RefreshSoundMap()
+	local lists = {}
+	for _, key in ipairs(self:BarKeys()) do
+		local bar = self:GetBar(key)
+		if bar and bar.kind == "buff" and bar.enabled then
+			lists[#lists + 1] = { entries = self:Entries(key), onlyMine = bar.onlyMine }
+		end
+	end
+	Sounds.SetMap(L.SoundMap(lists, self:Families()))
+end
+
 function CooldownManager:ResolveBar(key)
 	local bar = self:GetBar(key)
 	if not bar then
@@ -609,6 +668,7 @@ function CooldownManager:ResolveBar(key)
 		self.buffSpellIds[key] = {}
 		self.buffSpellCounts[key] = 0
 		self.buffUnresolved[key] = {}
+		self:RefreshSoundMap()
 		return
 	end
 
@@ -627,6 +687,16 @@ function CooldownManager:ResolveBar(key)
 		self.buffSpellIds[key] = {}
 		self.buffSpellCounts[key] = 0
 		self.buffUnresolved[key] = {}
+		self:RefreshSoundMap()
+		return
+	end
+
+	if bar.kind == "timer" then
+		self.buffSpellIds[key] = {}
+		self.buffUnresolved[key] = {}
+		self.buffSpellCounts[key] = 0
+		self.resolved[key] = {}
+		self:RefreshSoundMap()
 		return
 	end
 
@@ -635,6 +705,7 @@ function CooldownManager:ResolveBar(key)
 	self.buffUnresolved[key] = unresolved
 	self.buffSpellCounts[key] = count
 	self.resolved[key] = {}
+	self:RefreshSoundMap()
 end
 
 function CooldownManager:ResolveAll()
@@ -730,6 +801,26 @@ function CooldownManager:LayoutBuffBar(key, bar)
 	Auras.SetActive(key, bar.enabled)
 end
 
+function CooldownManager:LayoutTimerBar(key, bar)
+	local root = self:Root(key)
+	local w, h = L.BarSize(bar.maxIcons, bar)
+	root:SetSize(w, h)
+	local style = {
+		font = self.db.profile.font,
+		fontSize = self.db.profile.fontSize,
+		showCountdown = bar.showCountdown,
+		tooltips = self.db.profile.tooltips,
+	}
+	Timers.Configure(key, root, bar, function()
+		return self:Entries(key)
+	end, style)
+	Auras.SetActive(key, false)
+	for _, icon in ipairs(self.icons[key]) do
+		icon:Hide()
+	end
+	self:ApplyBarMover(key, bar, root)
+end
+
 function CooldownManager:LayoutBar(key)
 	local bar = self:GetBar(key)
 	if not bar then
@@ -737,6 +828,11 @@ function CooldownManager:LayoutBar(key)
 	end
 	self.icons[key] = self.icons[key] or {}
 	self.resolved[key] = self.resolved[key] or {}
+
+	if bar.kind == "timer" then
+		self:LayoutTimerBar(key, bar)
+		return
+	end
 
 	ns.Combat:Run("CooldownManager:Layout:" .. key, function()
 		local root = self:Root(key)
@@ -850,6 +946,7 @@ function CooldownManager:Rebuild()
 	end
 	L.SanitizeProfile(self.db.profile)
 	self:ClassState()
+	self:SyncProcs()
 	self:ResolveAll()
 	self:LayoutAll()
 	self:ApplyVisibility()
@@ -888,12 +985,18 @@ function CooldownManager:FlushPending()
 	if not self:IsEnabled() then
 		self.pendingResolve = false
 		self.pendingUpdate = false
+		self.pendingSync = false
 		return
 	end
 	local doResolve = self.pendingResolve
 	local doUpdate = self.pendingUpdate
+	local doSync = self.pendingSync
 	self.pendingResolve = false
 	self.pendingUpdate = false
+	self.pendingSync = false
+	if doSync and self:SyncProcs() > 0 then
+		doResolve = true
+	end
 	if doResolve then
 		self:ResolveAll()
 		self:LayoutAll()
@@ -904,10 +1007,53 @@ function CooldownManager:FlushPending()
 	end
 end
 
+function CooldownManager:SyncProcs()
+	if not self:IsEnabled() then
+		return 0
+	end
+	local added =
+		PL.Sync(self:ClassState(), self.db.profile.bars, PL.PROCS, Procs.Detect(self.class), self:Families(), spellName)
+	for _, entry in ipairs(added) do
+		ns.addon:Print("CooldownManager: tracking proc " .. tostring(entry.name))
+	end
+	return #added
+end
+
+function CooldownManager:OnSpellsChanged()
+	if not self:IsEnabled() then
+		return
+	end
+	self.pendingSync = true
+	self:RequestResolve()
+end
+
+function CooldownManager:OnSpellcast(spellID)
+	if issecretvalue(spellID) or type(spellID) ~= "number" then
+		return
+	end
+	for _, key in ipairs(self:BarKeys()) do
+		local bar = self:GetBar(key)
+		if bar and bar.kind == "timer" and bar.enabled then
+			Timers.OnCast(key, spellID)
+		end
+	end
+end
+
+function CooldownManager:SetEntrySound(key, entryKey, sound)
+	local ok = L.SetEntrySound(self:Entries(key), entryKey, sound)
+	if not ok then
+		return false
+	end
+	self:RefreshSoundMap()
+	LibStub("AceConfigRegistry-3.0"):NotifyChange("MerrinxUI")
+	return true
+end
+
 function CooldownManager:OnEquipmentChanged()
 	if not self:IsEnabled() then
 		return
 	end
+	self.pendingSync = true
 	self:RequestResolve()
 	self:RefreshEnchantBars()
 end

@@ -338,6 +338,8 @@ read_globals = {
 	"C_AchievementInfo",
 	"CanInspect",
 	"InspectFrame",
+	"GetServerTime",
+	"IsSwimming",
 }
 
 globals = {

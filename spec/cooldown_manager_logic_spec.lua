@@ -79,6 +79,11 @@ describe("CooldownManagerLogic", function()
 				"buff:arcane intellect",
 				L.EntryKey({ type = "buff", id = 1459, name = "Arcane Intellect" })
 			)
+			assert.are.equal("timer:#12345", L.EntryKey({ type = "timer", id = 12345, duration = 15 }))
+			assert.are.equal(
+				"timer:power word: shield",
+				L.EntryKey({ type = "timer", name = "Power Word: Shield", duration = 30 })
+			)
 			assert.is_nil(L.EntryKey({ type = "spell" }))
 
 			local list = {}
@@ -89,6 +94,39 @@ describe("CooldownManagerLogic", function()
 			)
 			assert.are.same({ nil, "invalid" }, { L.AddEntry(list, { type = "slot", slot = 16 }) })
 			assert.are.same({ false, "wrong kind" }, { L.ValidEntry({ type = "item", id = 5 }, "buff") })
+			assert.are.same(
+				{ false, "wrong kind" },
+				{ L.ValidEntry({ type = "timer", id = 7, duration = 10 }, "buff") }
+			)
+			assert.are.same(
+				{ false, "invalid" },
+				{ L.ValidEntry({ type = "timer", id = 1, duration = 0 / 0 }, "timer") }
+			)
+		end)
+
+		it("keeps sound on buff and timer entries, drops it elsewhere", function()
+			local list = {}
+			assert.are.equal(1, L.AddEntry(list, { type = "buff", id = 1, name = "X", sound = "Ding", junk = 1 }))
+			assert.are.same({ type = "buff", id = 1, name = "X", sound = "Ding" }, list[1])
+
+			local list2 = {}
+			L.AddEntry(list2, { type = "buff", id = 2, name = "Y", sound = "None" })
+			assert.is_nil(list2[1].sound)
+
+			local list3 = {}
+			L.AddEntry(list3, { type = "buff", id = 3, name = "Z", sound = "" })
+			assert.is_nil(list3[1].sound)
+
+			local list4 = {}
+			L.AddEntry(list4, { type = "spell", id = 4, name = "W", sound = "Ding" })
+			assert.is_nil(list4[1].sound)
+
+			local list5 = {}
+			assert.are.equal(
+				1,
+				L.AddEntry(list5, { type = "timer", id = 5, name = "V", duration = 20, sound = "Ding" })
+			)
+			assert.are.same({ type = "timer", id = 5, name = "V", duration = 20, sound = "Ding" }, list5[1])
 		end)
 
 		it("moves and removes entries as documented", function()
@@ -148,6 +186,29 @@ describe("CooldownManagerLogic", function()
 			local entries, errors = L.ParseTokens("2136, ,item:0, Frost Nova", "cooldown")
 			assert.are.same({ { type = "spell", id = 2136 }, { type = "spell", name = "Frost Nova" } }, entries)
 			assert.are.same({ { token = "item:0", message = "invalid ID" } }, errors)
+		end)
+
+		it("parses timer tokens", function()
+			assert.are.same({ type = "timer", id = 12345, duration = 15 }, L.ParseToken("12345 15", "timer"))
+			assert.are.same(
+				{ type = "timer", name = "Power Word: Shield", duration = 30 },
+				L.ParseToken("Power Word: Shield=30", "timer")
+			)
+			assert.are.equal(12.5, L.ParseToken("Renew 12.5", "timer").duration)
+			assert.are.same({ type = "timer", id = 12345, duration = 15 }, L.ParseToken("spell:12345 15", "timer"))
+			assert.are.same(
+				{ nil, "timer needs a duration, e.g. 12345 15 or Name=15" },
+				{ L.ParseToken("12345", "timer") }
+			)
+			assert.are.same({ nil, "duration must be 1-3600 seconds" }, { L.ParseToken("12345 0", "timer") })
+			assert.are.same({ nil, "duration must be 1-3600 seconds" }, { L.ParseToken("12345 4000", "timer") })
+			assert.are.same({ nil, "invalid ID" }, { L.ParseToken("0 15", "timer") })
+
+			local entries = L.ParseTokens("12345 15, Renew=10", "timer")
+			assert.are.same({
+				{ type = "timer", id = 12345, duration = 15 },
+				{ type = "timer", name = "Renew", duration = 10 },
+			}, entries)
 		end)
 	end)
 
@@ -217,6 +278,8 @@ describe("CooldownManagerLogic", function()
 
 			local custom = L.EnchantConfig(state, "custom1")
 			assert.is_false(custom.mainHand.enabled)
+
+			assert.are.same({}, state.dismissedProcs)
 		end)
 	end)
 
@@ -237,6 +300,13 @@ describe("CooldownManagerLogic", function()
 				},
 			}, { MAGE = { { lines = { { 10157 }, { 23028 } } } } }, { MAGE = { 999, 1460 } })
 			assert.are.same({ 999, 1459, 1460, 10157, 23028 }, ids)
+
+			local idsWithExtra = L.CollectIds({
+				MAGE = {
+					spellsByLevel = { [1] = { { id = 1459 } }, [14] = { { id = 1460, requiredIds = { 1459 } } } },
+				},
+			}, { MAGE = { { lines = { { 10157 }, { 23028 } } } } }, { MAGE = { 999, 1460 } }, { 1248808 })
+			assert.are.same({ 999, 1459, 1460, 10157, 23028, 1248808 }, idsWithExtra)
 
 			local fam = L.BuildFamilies(ids, nameOf)
 			assert.are.same({ 1459, 1460, 10157 }, fam.byName["arcane intellect"])
@@ -332,6 +402,16 @@ describe("CooldownManagerLogic", function()
 				{ "cooldowns", "utility", "buffs", "custom1", "custom3" },
 				L.BarKeys({ buffs = {}, custom3 = {}, cooldowns = {}, custom1 = {}, utility = {} })
 			)
+			assert.are.same(
+				{ "cooldowns", "utility", "buffs", "customBuffs", "custom1" },
+				L.BarKeys({
+					buffs = {},
+					cooldowns = {},
+					utility = {},
+					customBuffs = {},
+					custom1 = {},
+				})
+			)
 
 			local p = {
 				bars = { cooldowns = {}, utility = {}, buffs = {} },
@@ -342,6 +422,8 @@ describe("CooldownManagerLogic", function()
 			assert.are.same({ false, "fixed" }, { L.RemoveBar(p, "cooldowns") })
 			assert.is_true(L.RemoveBar(p, "custom1"))
 			assert.is_nil(p.classes.MAGE.lists.custom1)
+
+			assert.are.same({ nil, "kind" }, { L.AddBar(p, "timer") })
 
 			local fixed = L.SanitizeBar("cooldowns", {
 				kind = "buff",
@@ -374,6 +456,10 @@ describe("CooldownManagerLogic", function()
 						lists = {
 							cooldowns = { { type = "spell", id = 2136 }, { type = "slot", slot = 16 } },
 							gone = { { type = "spell", id = 1 } },
+							customBuffs = {
+								{ type = "timer", id = 5, name = "Renew", duration = 15, sound = "Ding" },
+								{ type = "timer", id = 6, name = "NaN", duration = 0 / 0 },
+							},
 						},
 						enchants = {
 							buffs = {
@@ -383,6 +469,7 @@ describe("CooldownManagerLogic", function()
 								},
 							},
 						},
+						dismissedProcs = { crusader = true, [1] = true, x = "y" },
 					},
 				},
 			}
@@ -392,10 +479,76 @@ describe("CooldownManagerLogic", function()
 			assert.are.same({ { type = "spell", id = 2136 } }, profile.classes.MAGE.lists.cooldowns)
 			assert.is_nil(profile.classes.MAGE.lists.gone)
 			assert.are.same({ { id = 2628, label = "Oil" } }, profile.classes.MAGE.enchants.buffs.mainHand.filters)
+			assert.are.equal("timer", profile.bars.customBuffs.kind)
+			assert.are.same(
+				{ { type = "timer", id = 5, name = "Renew", duration = 15, sound = "Ding" } },
+				profile.classes.MAGE.lists.customBuffs
+			)
+			assert.are.same({ crusader = true }, profile.classes.MAGE.dismissedProcs)
 
 			assert.are.equal("Trinket 2: Earthstrike", L.EntryLabel({ type = "slot", slot = 14 }, "Earthstrike"))
 			assert.are.equal("Item 5", L.EntryLabel({ type = "item", id = 5 }, nil))
 			assert.are.equal("Spell 7", L.EntryLabel({ type = "spell", id = 7 }, nil))
+			assert.are.equal("Renew (15s)", L.EntryLabel({ type = "timer", name = "Renew", duration = 15 }, nil))
+			assert.are.equal("Spell 7 (12.5s)", L.EntryLabel({ type = "timer", id = 7, duration = 12.5 }, nil))
+		end)
+	end)
+
+	describe("entry sounds", function()
+		it("sets and clears sound on buff/timer entries only", function()
+			local list = {
+				{ type = "buff", id = 1, name = "Buffed" },
+				{ type = "spell", id = 2, name = "Spelled" },
+				{ type = "timer", id = 3, name = "Timed", duration = 10 },
+			}
+
+			assert.is_true(L.SetEntrySound(list, "buff:buffed", "Ding"))
+			assert.are.equal("Ding", list[1].sound)
+			assert.is_true(L.SetEntrySound(list, "buff:buffed", "None"))
+			assert.is_nil(list[1].sound)
+
+			assert.is_true(L.SetEntrySound(list, "timer:timed", "Chime"))
+			assert.are.equal("Chime", list[3].sound)
+
+			assert.is_false(L.SetEntrySound(list, "spell:spelled", "Ding"))
+			assert.is_false(L.SetEntrySound(list, "buff:missing", "Ding"))
+		end)
+
+		it("builds a sound map and resolves added auras", function()
+			local families = L.BuildFamilies({ 16870, 16246, 12536 }, function(id)
+				if id == 16870 or id == 16246 or id == 12536 then
+					return "Clearcasting"
+				end
+				return nil
+			end)
+
+			local lists = {
+				{
+					entries = { { type = "buff", id = 16870, name = "Clearcasting", sound = "Ding" } },
+					onlyMine = true,
+				},
+			}
+			local map = L.SoundMap(lists, families)
+			assert.are.equal("Ding", map.bySpell[16870].sound)
+			assert.are.equal("Ding", map.bySpell[16246].sound)
+			assert.are.equal("Ding", map.bySpell[12536].sound)
+
+			local sounds = L.AddedSounds({
+				{ spellId = 16246, fromPlayer = true },
+				{ spellId = 16246, fromPlayer = true },
+				{ spellId = 12536, fromPlayer = false },
+			}, map)
+			assert.are.same({ "Ding" }, sounds)
+
+			local byNameMap = L.SoundMap(
+				{
+					{ entries = { { type = "buff", name = "Rejuvenation", sound = "Chime" } }, onlyMine = false },
+				},
+				L.BuildFamilies({}, function()
+					return nil
+				end)
+			)
+			assert.are.same({ "Chime" }, L.AddedSounds({ { spellId = 99999, name = "Rejuvenation" } }, byNameMap))
 		end)
 	end)
 end)
