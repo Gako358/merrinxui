@@ -1,6 +1,45 @@
 describe("RaidFrameLogic", function()
 	local L
 
+	local CLASS_BUFF_IDS = {
+		1126,
+		5232,
+		6756,
+		5234,
+		8907,
+		9884,
+		9885,
+		21849,
+		21850,
+		467,
+		782,
+		1075,
+		8914,
+		9756,
+		9910,
+		1459,
+		1460,
+		1461,
+		10156,
+		10157,
+		23028,
+		1243,
+		1244,
+		1245,
+		2791,
+		10937,
+		10938,
+		21562,
+		21564,
+		14752,
+		14818,
+		14819,
+		27681,
+		19740,
+		19742,
+		20217,
+	}
+
 	before_each(function()
 		local ns = {}
 		assert(loadfile("MerrinxUI/Modules/RaidFrameLogic.lua"))("MerrinxUI", ns)
@@ -63,6 +102,7 @@ describe("RaidFrameLogic", function()
 			important = "HARMFUL|IMPORTANT",
 			allDebuffs = "HARMFUL",
 			allBuffs = "HELPFUL",
+			buffsRaid = "HELPFUL|RAID_IN_COMBAT",
 		}, L.FILTERS)
 		assert.are.same(
 			{ all = "HARMFUL", raid = "HARMFUL|RAID_IN_COMBAT", dispellable = "HARMFUL|RAID" },
@@ -76,6 +116,7 @@ describe("RaidFrameLogic", function()
 			"HARMFUL|RAID_PLAYER_DISPELLABLE",
 			"HARMFUL|RAID_IN_COMBAT",
 			"HARMFUL|IMPORTANT",
+			"HELPFUL|RAID_IN_COMBAT",
 		}, L.FILTER_TOKENS)
 		assert.are.same(
 			{ Magic = { 0.2, 0.6, 1 }, Curse = { 0.6, 0, 1 }, Disease = { 0.6, 0.4, 0 }, Poison = { 0, 0.6, 0 } },
@@ -106,7 +147,7 @@ describe("RaidFrameLogic", function()
 		assert.are.equal(2, L.AURA_INSET)
 		assert.are.equal(1, L.AURA_SPACING)
 		assert.are.equal(4, L.DISPEL_STYLE_CUSTOM)
-		assert.are.equal(1, L.PROBE_ABSENT_SPELL)
+		assert.is_nil(L.PROBE_ABSENT_SPELL)
 		assert.are.same({ vertical = "Vertical", horizontal = "Horizontal" }, L.GROW_VALUES)
 		assert.are.same({ group = "Group", role = "Role", class = "Class", name = "Name" }, L.SORT_VALUES)
 		assert.are.same({
@@ -130,6 +171,23 @@ describe("RaidFrameLogic", function()
 			{ all = "All debuffs", raid = "Raid debuffs", dispellable = "Dispellable by me" },
 			L.SCOPE_VALUES
 		)
+		assert.are.same({
+			border = "Border",
+			tint = "Health tint",
+			glow = "Glow",
+			borderTint = "Border and tint",
+			borderGlow = "Border and glow",
+			tintGlow = "Tint and glow",
+			all = "Border, tint and glow",
+		}, L.AGGRO_STYLE_VALUES)
+		assert.are.same({ [1] = "Any threat", [2] = "Has aggro", [3] = "Tanking only" }, L.AGGRO_LEVEL_VALUES)
+		assert.are.same({ "threat", "aggro", "tanking" }, L.AGGRO_COLOR_KEYS)
+		assert.are.same({
+			{ 0.49, 0.51, 0.5, 1 },
+			{ 0.49, 0.51, 0, 0.5 },
+			{ 0.5, 1, 0.49, 0.51 },
+			{ 0, 0.5, 0.49, 0.51 },
+		}, L.AGGRO_GLOW_COORDS)
 	end)
 
 	it("HEALER_BUFFS and DEFENSIVE_BUFFS are disjoint flat arrays of spell IDs", function()
@@ -143,6 +201,55 @@ describe("RaidFrameLogic", function()
 			assert.are.equal("number", type(id))
 			assert.is_nil(seen[id])
 			seen[id] = true
+		end
+	end)
+
+	it("HEALER_BUFFS lists every Forever healer rank and landing aura ID", function()
+		assert.are.equal(81, #L.HEALER_BUFFS)
+		local seen = {}
+		for _, id in ipairs(L.HEALER_BUFFS) do
+			seen[id] = true
+		end
+		local newIds = {
+			425268,
+			425269,
+			425270,
+			425271,
+			425272,
+			425273,
+			425274,
+			425275,
+			425276,
+			425277,
+			401859,
+			1240826,
+			1240827,
+			401877,
+			1240848,
+			1240849,
+			408120,
+			1238214,
+			1238215,
+			408521,
+			1239242,
+			1239243,
+			1310909,
+			1311593,
+			1311597,
+			1328548,
+		}
+		for _, id in ipairs(newIds) do
+			assert.is_true(seen[id] == true, "missing " .. id)
+		end
+	end)
+
+	it("HEALER_BUFFS never contains long class buffs", function()
+		local seen = {}
+		for _, id in ipairs(L.HEALER_BUFFS) do
+			seen[id] = true
+		end
+		for _, id in ipairs(CLASS_BUFF_IDS) do
+			assert.is_nil(seen[id])
 		end
 	end)
 
@@ -404,6 +511,51 @@ describe("RaidFrameLogic", function()
 		assert.is_nil(L.ThreatColor(nil))
 	end)
 
+	it("AggroColor gates by minimum level, uses custom colours and falls back to ThreatColor", function()
+		assert.are.same({ 1, 0, 0 }, { L.AggroColor(3, 2, nil) })
+		assert.are.same({ 1, 0.5, 0 }, { L.AggroColor(2, 2, nil) })
+		assert.is_nil(L.AggroColor(1, 2, nil))
+		assert.are.same({ 1, 1, 0.47 }, { L.AggroColor(1, 1, nil) })
+
+		assert.is_nil(L.AggroColor(0, 1))
+		assert.is_nil(L.AggroColor(nil, 1))
+		assert.is_nil(L.AggroColor(4, 1))
+		assert.is_nil(L.AggroColor(2, 3))
+
+		assert.is_nil(L.AggroColor(1, nil))
+		assert.are.same({ 1, 0.5, 0 }, { L.AggroColor(2, nil) })
+
+		assert.are.same({ 1, 1, 0.47 }, { L.AggroColor(1, 0) })
+
+		assert.are.same({ 0, 0, 1 }, { L.AggroColor(3, 3, { tanking = { r = 0, g = 0, b = 1 } }) })
+		assert.are.same({ 1, 0, 0 }, { L.AggroColor(3, 3, { tanking = { r = "x" } }) })
+	end)
+
+	it("AggroStyleFlags maps every style value and defaults to border", function()
+		assert.are.same({ true, false, false }, { L.AggroStyleFlags("border") })
+		assert.are.same({ false, true, false }, { L.AggroStyleFlags("tint") })
+		assert.are.same({ false, false, true }, { L.AggroStyleFlags("glow") })
+		assert.are.same({ true, true, false }, { L.AggroStyleFlags("borderTint") })
+		assert.are.same({ true, false, true }, { L.AggroStyleFlags("borderGlow") })
+		assert.are.same({ false, true, true }, { L.AggroStyleFlags("tintGlow") })
+		assert.are.same({ true, true, true }, { L.AggroStyleFlags("all") })
+		assert.are.same({ true, false, false }, { L.AggroStyleFlags(nil) })
+		assert.are.same({ true, false, false }, { L.AggroStyleFlags("bogus") })
+	end)
+
+	it("AggroColorMap returns fresh default copies and applies overrides", function()
+		local a = L.AggroColorMap(nil)
+		local b = L.AggroColorMap(nil)
+		assert.are.same(a, b)
+		assert.are_not.equal(a, b)
+		assert.are.same({ r = 1, g = 1, b = 0.47 }, a.threat)
+		assert.are.same({ r = 1, g = 0.5, b = 0 }, a.aggro)
+		assert.are.same({ r = 1, g = 0, b = 0 }, a.tanking)
+
+		local overridden = L.AggroColorMap({ aggro = { r = 0, g = 1, b = 0 } })
+		assert.are.same({ r = 0, g = 1, b = 0 }, overridden.aggro)
+	end)
+
 	it("RangeAlpha fades out of range only when range checking is on and resolved", function()
 		assert.are.equal(1, L.RangeAlpha(true, true, true, 0.4))
 		assert.are.equal(0.4, L.RangeAlpha(false, true, true, 0.4))
@@ -615,7 +767,7 @@ describe("RaidFrameLogic", function()
 
 	it("BuffList copies user entries first, then built-in IDs, deduped by EntryKey", function()
 		assert.are.same(
-			{ { id = 139, mineOnly = true }, { id = 774 } },
+			{ { id = 139, mineOnly = true }, { id = 774, builtin = true } },
 			L.BuffList({ 139, 774 }, { { id = 139, mineOnly = true } })
 		)
 
@@ -623,11 +775,11 @@ describe("RaidFrameLogic", function()
 			return id == 774 and "Rejuvenation" or nil
 		end
 		assert.are.same(
-			{ { id = 139, mineOnly = true }, { id = 774, name = "Rejuvenation" } },
+			{ { id = 139, mineOnly = true }, { id = 774, name = "Rejuvenation", builtin = true } },
 			L.BuffList({ 139, 774 }, { { id = 139, mineOnly = true } }, nameOf)
 		)
 
-		assert.are.same({ { id = 1 } }, L.BuffList({ 1 }, nil))
+		assert.are.same({ { id = 1, builtin = true } }, L.BuffList({ 1 }, nil))
 		assert.are.same({ { name = "Mark of the Wild" } }, L.BuffList(nil, { { name = "Mark of the Wild" } }))
 	end)
 
@@ -642,6 +794,30 @@ describe("RaidFrameLogic", function()
 
 		local noFamilies = L.Index({ { id = 10 } }, nil)
 		assert.are.same({ id = 10 }, noFamilies.ids[10])
+	end)
+
+	it("built-in entries match only their exact spell ID", function()
+		local nameOf = function(id)
+			if id == 139 then
+				return "Renew"
+			elseif id == 6074 then
+				return "Mark of the Wild"
+			end
+		end
+		local families = {
+			byName = { renew = { 139, 99999 }, ["mark of the wild"] = { 1126 } },
+			nameById = { [139] = "renew", [6074] = "mark of the wild" },
+		}
+
+		local index = L.Index(L.BuffList({ 139, 6074 }, {}, nameOf), families)
+		assert.is_not_nil(index.ids[139])
+		assert.is_not_nil(index.ids[6074])
+		assert.is_nil(index.ids[99999])
+		assert.is_nil(index.ids[1126])
+		assert.is_nil(index.names.renew)
+
+		local withUser = L.Index(L.BuffList({ 139, 6074 }, { { name = "Renew" } }, nameOf), families)
+		assert.is_not_nil(withUser.ids[99999])
 	end)
 
 	it("Match looks up by ID first, then lowercased name", function()
@@ -681,7 +857,7 @@ describe("RaidFrameLogic", function()
 		assert.are.same({ 0, 0 }, { L.SplitMax(2, 0, 0) })
 	end)
 
-	it("BuffGroups stays on category until the list probe succeeds and entries resolve", function()
+	it("BuffGroups builds include-only groups from resolved entries", function()
 		local list = {
 			{ id = 774, mineOnly = true },
 			{ name = "Power Word: Fortitude", mineOnly = false },
@@ -689,23 +865,19 @@ describe("RaidFrameLogic", function()
 		}
 		local families = { byName = { ["power word: fortitude"] = { 1243, 1244 } }, nameById = {} }
 
+		local empty = L.BuffGroups({}, families, 3)
 		assert.are.same({
-			category = { enabled = true, max = 3 },
 			listMine = { enabled = false, max = 1, ids = {} },
 			listAny = { enabled = false, max = 1, ids = {} },
-		}, L.BuffGroups(list, families, false, 3))
+		}, empty)
+		assert.is_nil(empty.category)
 
+		local groups = L.BuffGroups(list, families, 3)
 		assert.are.same({
-			category = { enabled = true, max = 3 },
-			listMine = { enabled = false, max = 1, ids = {} },
-			listAny = { enabled = false, max = 1, ids = {} },
-		}, L.BuffGroups({}, families, true, 3))
-
-		assert.are.same({
-			category = { enabled = false, max = 3 },
 			listMine = { enabled = true, max = 1, ids = { [774] = true } },
 			listAny = { enabled = true, max = 1, ids = { [1243] = true, [1244] = true } },
-		}, L.BuffGroups(list, families, true, 3))
+		}, groups)
+		assert.is_nil(groups.category)
 	end)
 
 	it("BuffGroups folds the any group into listMine and disables listAny when ownOnly is true", function()
@@ -715,10 +887,59 @@ describe("RaidFrameLogic", function()
 		}
 		local families = { byName = { ["power word: fortitude"] = { 1243, 1244 } }, nameById = {} }
 
-		local groups = L.BuffGroups(list, families, true, 3, true)
+		local groups = L.BuffGroups(list, families, 3, true)
 		assert.is_false(groups.listAny.enabled)
 		assert.are.same({}, groups.listAny.ids)
 		assert.are.same({ [774] = true, [1243] = true, [1244] = true }, groups.listMine.ids)
+	end)
+
+	it("BuffGroups removes hidden IDs and disables emptied groups", function()
+		local list = {
+			{ id = 774, mineOnly = true },
+			{ name = "Power Word: Fortitude", mineOnly = false },
+		}
+		local families = { byName = { ["power word: fortitude"] = { 1243, 1244 } }, nameById = {} }
+
+		local groups = L.BuffGroups(list, families, 3, nil, { [774] = true })
+		assert.is_false(groups.listMine.enabled)
+		assert.are.same({}, groups.listMine.ids)
+		assert.is_true(groups.listAny.enabled)
+		assert.are.same({ [1243] = true, [1244] = true }, groups.listAny.ids)
+	end)
+
+	it("BuffGroups never returns an unrestricted or empty enabled group", function()
+		local nameOf = function(id)
+			return id == 774 and "Rejuvenation" or nil
+		end
+		local families = { byName = { ["power word: fortitude"] = { 1243, 1244 } }, nameById = {} }
+		local lists = {
+			{},
+			L.BuffList({ 774, 1058 }, {}, nameOf),
+			L.BuffList({ 774 }, { { name = "Power Word: Fortitude", mineOnly = false } }, nameOf),
+		}
+		local ownOnlys = { false, true }
+		local hiddenSets = {
+			false,
+			{ [774] = true },
+			{ [774] = true, [1058] = true, [1243] = true, [1244] = true },
+		}
+		local maxes = { 1, 3 }
+
+		for _, list in ipairs(lists) do
+			for _, ownOnly in ipairs(ownOnlys) do
+				for _, hiddenIds in ipairs(hiddenSets) do
+					for _, max in ipairs(maxes) do
+						local groups = L.BuffGroups(list, families, max, ownOnly, hiddenIds)
+						assert.is_nil(groups.category)
+						for _, group in pairs(groups) do
+							if group.enabled then
+								assert.is_not_nil(next(group.ids))
+							end
+						end
+					end
+				end
+			end
+		end
 	end)
 
 	it("SelectDebuffs orders listed, boss, typed then category auras and truncates or excludes", function()
@@ -739,14 +960,14 @@ describe("RaidFrameLogic", function()
 		)
 	end)
 
-	it("SelectBuffs keeps category auras until the list is active, then prefers listed ones", function()
+	it("SelectBuffs keeps only listed auras and ignores the category flag", function()
 		local R = { spellId = 139, name = "Renew", isFromPlayerOrPlayerPet = true, category = true }
 		local F = { spellId = 1243, name = "Power Word: Fortitude", isFromPlayerOrPlayerPet = false }
 		local M = { spellId = 1126, name = "Mark of the Wild" }
 		local auras = { R, F, M }
 		local empty = L.Index({})
 
-		assert.are.same({ R }, L.SelectBuffs(auras, { list = empty, blacklist = empty, max = 10, listActive = false }))
+		assert.are.same({}, L.SelectBuffs(auras, { list = empty, blacklist = empty, max = 10, listActive = false }))
 
 		local list = L.Index({
 			{ id = 139, mineOnly = true },
@@ -769,7 +990,7 @@ describe("RaidFrameLogic", function()
 		local empty = L.Index({})
 
 		assert.are.same(
-			{ R },
+			{},
 			L.SelectBuffs(auras, { list = empty, blacklist = empty, max = 10, listActive = false, ownOnly = true })
 		)
 
@@ -778,6 +999,65 @@ describe("RaidFrameLogic", function()
 			{},
 			L.SelectBuffs(auras, { list = list, blacklist = empty, max = 10, listActive = true, ownOnly = true })
 		)
+
+		local withRenew = L.Index({ { id = 139, mineOnly = false }, { id = 1243, mineOnly = false } })
+		assert.are.same(
+			{ R },
+			L.SelectBuffs(auras, { list = withRenew, blacklist = empty, max = 10, listActive = true, ownOnly = true })
+		)
+	end)
+
+	it("long class buffs from any caster are never selected or included with the built-in list", function()
+		local nameOf = function()
+			return nil
+		end
+		local list = L.BuffList(L.HEALER_BUFFS, {}, nameOf)
+		local index = L.Index(list)
+		local empty = L.Index({})
+
+		local healerIds = { 425277, 401877, 1238215 }
+		local auras = {}
+		for _, id in ipairs(CLASS_BUFF_IDS) do
+			auras[#auras + 1] = { spellId = id, isFromPlayerOrPlayerPet = false }
+		end
+		for _, id in ipairs(healerIds) do
+			auras[#auras + 1] = { spellId = id, isFromPlayerOrPlayerPet = false }
+		end
+
+		local selected = L.SelectBuffs(auras, { list = index, blacklist = empty, max = 20 })
+		assert.are.equal(#healerIds, #selected)
+		for _, aura in ipairs(selected) do
+			local isHealer = false
+			for _, id in ipairs(healerIds) do
+				if aura.spellId == id then
+					isHealer = true
+				end
+			end
+			assert.is_true(isHealer)
+		end
+
+		local groups = L.BuffGroups(list, nil, 3)
+		assert.is_true(groups.listAny.enabled)
+		assert.are.equal(3, groups.listAny.max)
+		local anyCount = 0
+		for _ in pairs(groups.listAny.ids) do
+			anyCount = anyCount + 1
+		end
+		assert.are.equal(81, anyCount)
+		assert.is_true(groups.listAny.ids[1240849])
+		for _, id in ipairs(CLASS_BUFF_IDS) do
+			assert.is_nil(groups.listAny.ids[id])
+		end
+		assert.is_false(groups.listMine.enabled)
+
+		local ownGroups = L.BuffGroups(list, nil, 3, true)
+		assert.is_false(ownGroups.listAny.enabled)
+		assert.is_true(ownGroups.listMine.enabled)
+		local mineCount = 0
+		for _ in pairs(ownGroups.listMine.ids) do
+			mineCount = mineCount + 1
+		end
+		assert.are.equal(81, mineCount)
 	end)
 
 	it("PickCenter prefers a non-hidden boss aura, then an important one, else nothing", function()
@@ -837,7 +1117,9 @@ describe("RaidFrameLogic", function()
 		assert.are.equal(0.76, party[2].power)
 
 		assert.are.equal(1, party[3].marker)
+		assert.are.equal(2, party[3].threat)
 		assert.are.equal("Magic", party[3].dispel)
+		assert.are.equal(1, party[4].threat)
 		assert.are.equal("Poison", party[4].dispel)
 		assert.are.equal("DAMAGER", party[5].role)
 		assert.is_nil(party[5].threat)

@@ -60,6 +60,7 @@ L.FILTERS = {
 	important = "HARMFUL|IMPORTANT",
 	allDebuffs = "HARMFUL",
 	allBuffs = "HELPFUL",
+	buffsRaid = "HELPFUL|RAID_IN_COMBAT",
 }
 L.DEBUFF_SCOPES = { all = "HARMFUL", raid = "HARMFUL|RAID_IN_COMBAT", dispellable = "HARMFUL|RAID" }
 L.FILTER_TOKENS = {
@@ -70,6 +71,7 @@ L.FILTER_TOKENS = {
 	"HARMFUL|RAID_PLAYER_DISPELLABLE",
 	"HARMFUL|RAID_IN_COMBAT",
 	"HARMFUL|IMPORTANT",
+	"HELPFUL|RAID_IN_COMBAT",
 }
 L.DISPEL_COLORS = { Magic = { 0.2, 0.6, 1 }, Curse = { 0.6, 0, 1 }, Disease = { 0.6, 0.4, 0 }, Poison = { 0, 0.6, 0 } }
 L.DEFAULT_HEALTH = { 0.2, 0.75, 0.3 }
@@ -93,7 +95,7 @@ L.SAMPLE_ICONS = {
 	shieldWall = "Interface\\Icons\\Ability_Warrior_ShieldWall",
 }
 L.BORDER, L.DISPEL_THICKNESS, L.AURA_INSET, L.AURA_SPACING = 1, 2, 2, 1
-L.DISPEL_STYLE_CUSTOM, L.PROBE_ABSENT_SPELL = 4, 1
+L.DISPEL_STYLE_CUSTOM = 4
 L.GROW_VALUES = { vertical = "Vertical", horizontal = "Horizontal" }
 L.SORT_VALUES = { group = "Group", role = "Role", class = "Class", name = "Name" }
 L.ANCHOR_VALUES = {
@@ -112,6 +114,7 @@ L.DISPEL_TYPES = { "Magic", "Curse", "Disease", "Poison" }
 L.DISPEL_STYLE_VALUES = { border = "Border", tint = "Health tint", both = "Border and tint" }
 L.SCOPE_VALUES = { all = "All debuffs", raid = "Raid debuffs", dispellable = "Dispellable by me" }
 
+-- Matched by exact ID: list every rank and the aura ID each buff lands under.
 L.HEALER_BUFFS = {
 	139,
 	6074,
@@ -123,6 +126,16 @@ L.HEALER_BUFFS = {
 	10928,
 	10929,
 	25315,
+	425268,
+	425269,
+	425270,
+	425271,
+	425272,
+	425273,
+	425274,
+	425275,
+	425276,
+	425277,
 	17,
 	592,
 	600,
@@ -133,6 +146,12 @@ L.HEALER_BUFFS = {
 	10899,
 	10900,
 	10901,
+	401859,
+	1240826,
+	1240827,
+	401877,
+	1240848,
+	1240849,
 	774,
 	1058,
 	1430,
@@ -153,6 +172,16 @@ L.HEALER_BUFFS = {
 	9856,
 	9857,
 	9858,
+	408120,
+	1238214,
+	1238215,
+	408521,
+	1239242,
+	1239243,
+	1310909,
+	1311593,
+	1311597,
+	1328548,
 	10060,
 	29166,
 	6346,
@@ -192,7 +221,30 @@ L.DEFENSIVE_BUFFS = {
 	20729,
 }
 
+L.AGGRO_STYLE_VALUES = {
+	border = "Border",
+	tint = "Health tint",
+	glow = "Glow",
+	borderTint = "Border and tint",
+	borderGlow = "Border and glow",
+	tintGlow = "Tint and glow",
+	all = "Border, tint and glow",
+}
+L.AGGRO_LEVEL_VALUES = { [1] = "Any threat", [2] = "Has aggro", [3] = "Tanking only" }
+L.AGGRO_COLOR_KEYS = { "threat", "aggro", "tanking" }
+-- Half strips of the radial glow, bright end on the frame edge; order matches createEdges: top, bottom, left, right.
+L.AGGRO_GLOW_COORDS = {
+	{ 0.49, 0.51, 0.5, 1 },
+	{ 0.49, 0.51, 0, 0.5 },
+	{ 0.5, 1, 0.49, 0.51 },
+	{ 0, 0.5, 0.49, 0.51 },
+}
+
 local function entryIds(e, families)
+	if e.builtin == true then
+		return e.id and { e.id } or {}
+	end
+
 	local byName = type(families) == "table" and families.byName or nil
 	local nameById = type(families) == "table" and families.nameById or nil
 	local out = {}
@@ -437,6 +489,41 @@ function L.ThreatColor(status)
 	return nil
 end
 
+function L.AggroColor(status, minLevel, colors)
+	if type(status) ~= "number" or not L.AGGRO_COLOR_KEYS[status] then
+		return nil
+	end
+	local min = math.max(1, math.min(3, tonumber(minLevel) or 2))
+	if status < min then
+		return nil
+	end
+	local key = L.AGGRO_COLOR_KEYS[status]
+	local c = type(colors) == "table" and colors[key] or nil
+	if type(c) == "table" and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number" then
+		return c.r, c.g, c.b
+	end
+	return L.ThreatColor(status)
+end
+
+function L.AggroStyleFlags(style)
+	local border = style == "border" or style == "borderTint" or style == "borderGlow" or style == "all"
+	local tint = style == "tint" or style == "borderTint" or style == "tintGlow" or style == "all"
+	local glow = style == "glow" or style == "borderGlow" or style == "tintGlow" or style == "all"
+	if not border and not tint and not glow then
+		return true, false, false
+	end
+	return border, tint, glow
+end
+
+function L.AggroColorMap(custom)
+	local out = {}
+	for i, key in ipairs(L.AGGRO_COLOR_KEYS) do
+		local r, g, b = L.AggroColor(i, 1, custom)
+		out[key] = { r = r, g = g, b = b }
+	end
+	return out
+end
+
 function L.RangeAlpha(inRange, checked, enabled, alpha)
 	if not enabled or not checked then
 		return 1
@@ -672,7 +759,7 @@ function L.BuffList(builtinIds, userList, nameOf)
 
 	if type(builtinIds) == "table" then
 		for _, id in ipairs(builtinIds) do
-			add({ id = id, name = type(nameOf) == "function" and nameOf(id) or nil })
+			add({ id = id, name = type(nameOf) == "function" and nameOf(id) or nil, builtin = true })
 		end
 	end
 
@@ -688,7 +775,7 @@ function L.Index(list, families)
 			for _, id in ipairs(entryIds(e, families)) do
 				ids[id] = ids[id] or e
 			end
-			if type(e.name) == "string" then
+			if e.builtin ~= true and type(e.name) == "string" then
 				local lower = e.name:lower()
 				names[lower] = names[lower] or e
 			end
@@ -747,9 +834,8 @@ function L.SplitMax(max, mineCount, anyCount)
 	return mine, any
 end
 
-function L.BuffGroups(list, families, listSupported, max, ownOnly)
+function L.BuffGroups(list, families, max, ownOnly, hiddenIds)
 	local mine, any, _, mineEntries, anyEntries = L.ListIds(list, families)
-	local m = tonumber(max) or 1
 
 	if ownOnly == true then
 		for id in pairs(any) do
@@ -760,20 +846,19 @@ function L.BuffGroups(list, families, listSupported, max, ownOnly)
 		anyEntries = 0
 	end
 
-	if listSupported ~= true or mineEntries + anyEntries == 0 then
-		return {
-			category = { enabled = true, max = m },
-			listMine = { enabled = false, max = 1, ids = {} },
-			listAny = { enabled = false, max = 1, ids = {} },
-		}
+	if type(hiddenIds) == "table" then
+		for id in pairs(hiddenIds) do
+			mine[id] = nil
+			any[id] = nil
+		end
 	end
 
-	local mineMax, anyMax = L.SplitMax(m, mineEntries, anyEntries)
 	local hasMine = next(mine) ~= nil
 	local hasAny = next(any) ~= nil
+	local m = tonumber(max) or 1
+	local mineMax, anyMax = L.SplitMax(m, hasMine and mineEntries or 0, hasAny and anyEntries or 0)
 
 	return {
-		category = { enabled = false, max = m },
 		listMine = { enabled = hasMine and mineMax > 0, max = math.max(1, mineMax), ids = mine },
 		listAny = { enabled = hasAny and anyMax > 0, max = math.max(1, anyMax), ids = any },
 	}
@@ -841,24 +926,14 @@ function L.SelectBuffs(auras, ctx)
 
 	for _, aura in ipairs(auras) do
 		local hidden = L.Match(ctx.blacklist, aura.spellId, aura.name) ~= nil
-		if not hidden then
-			local keep
-			if ctx.listActive == true then
-				local matched = L.Match(ctx.list, aura.spellId, aura.name)
-				local listed = matched ~= nil
-				local mineOnly = matched ~= nil and matched.mineOnly == true
-				keep = listed and (not mineOnly or aura.isFromPlayerOrPlayerPet == true)
-			else
-				keep = aura.category == true
-			end
-			if keep and ctx.ownOnly == true and aura.isFromPlayerOrPlayerPet ~= true then
-				keep = false
-			end
-			if keep then
-				out[#out + 1] = aura
-				if max and #out >= max then
-					break
-				end
+		local matched = not hidden and L.Match(ctx.list, aura.spellId, aura.name) or nil
+		local keep = matched ~= nil
+			and (matched.mineOnly ~= true or aura.isFromPlayerOrPlayerPet == true)
+			and (ctx.ownOnly ~= true or aura.isFromPlayerOrPlayerPet == true)
+		if keep then
+			out[#out + 1] = aura
+			if max and #out >= max then
+				break
 			end
 		end
 	end
@@ -971,7 +1046,7 @@ function L.SampleUnits(key, count)
 			leader = i == 1,
 			assist = i == 2,
 			marker = marker,
-			threat = i == 1 and 3 or nil,
+			threat = (i == 1 and 3) or (i == 3 and 2) or (i == 4 and 1) or nil,
 			dispel = dispel,
 			ready = nil,
 		}

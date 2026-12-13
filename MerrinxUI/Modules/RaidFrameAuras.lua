@@ -18,11 +18,6 @@ local listCache = {}
 local containerApi
 local buttonApi = {}
 local dispelTextureCount = 0
-local listSupport
-local probeError
-local probeContainer
-local probeRunning = false
-local lastProbeAttempt = 0
 local auraEngineRunning = false
 local flowMissing = {}
 
@@ -356,17 +351,8 @@ local function buffGroups(max)
 	local cached = listCache.buffGroups[max]
 	if not cached then
 		local p = profile()
-		cached = L.BuffGroups(withoutBlacklisted(buffList()), families(), listSupport, max, p and p.auras.ownBuffsOnly)
-		for id in pairs(blacklistIds()) do
-			cached.listMine.ids[id] = nil
-			cached.listAny.ids[id] = nil
-		end
-		if next(cached.listMine.ids) == nil then
-			cached.listMine.enabled = false
-		end
-		if next(cached.listAny.ids) == nil then
-			cached.listAny.enabled = false
-		end
+		cached =
+			L.BuffGroups(withoutBlacklisted(buffList()), families(), max, p and p.auras.ownBuffsOnly, blacklistIds())
 		listCache.buffGroups[max] = cached
 	end
 	return cached
@@ -430,7 +416,6 @@ local function renderReadable(button, unit)
 	local scoped = pcallAuras(unit, L.DebuffFilter(ga.debuffScope))
 	local important = pcallAuras(unit, L.FILTERS.important)
 	local helpful = pcallAuras(unit, "HELPFUL")
-	local mine = pcallAuras(unit, L.FILTERS.buffsMine)
 
 	local harmfulPlain = toPlain(harmful)
 	local scopedIds, importantIds = {}, {}
@@ -446,13 +431,6 @@ local function renderReadable(button, unit)
 	end
 
 	local helpfulPlain = toPlain(helpful)
-	local mineIds = {}
-	for _, a in ipairs(toPlain(mine)) do
-		mineIds[a.auraInstanceID] = true
-	end
-	for _, a in ipairs(helpfulPlain) do
-		a.category = mineIds[a.auraInstanceID] == true
-	end
 
 	local center
 	if la.center then
@@ -475,7 +453,6 @@ local function renderReadable(button, unit)
 			list = buffIndex(),
 			blacklist = blacklistIndex(),
 			max = la.buffMax,
-			listActive = true,
 			ownOnly = ga.ownBuffsOnly,
 		})
 	end
@@ -486,7 +463,6 @@ local function renderReadable(button, unit)
 			list = defensiveIndex(),
 			blacklist = blacklistIndex(),
 			max = la.defensiveMax,
-			listActive = true,
 		})
 	end
 
@@ -506,6 +482,7 @@ local function renderReadable(button, unit)
 	Buttons.SetDispelColor(button, r, g, b)
 
 	state.lastDebuffs = debuffs
+	state.lastBuffs = buffs
 	renderIcons(state, la, ga, unit, debuffs, buffs, defensives, center, false)
 end
 
@@ -769,12 +746,6 @@ local function buildContainers(state, content)
 	containers.debuffs:SetPoint("CENTER", content, "CENTER")
 
 	containers.buffs = newContainer(engine)
-	containers.buffs:AddAuraGroup("category", L.FILTERS.buffsMine, {
-		maxFrameCount = 1,
-		initializeFrame = function(button)
-			initAuraButton(state, button)
-		end,
-	})
 	containers.buffs:AddAuraGroup("listMine", L.FILTERS.buffsMine, {
 		maxFrameCount = 1,
 		candidateFilters = { includeSpellIDs = {} },
@@ -952,15 +923,6 @@ local function configureContainers(state, la, ga)
 	c.buffs:SetPoint(bpoint, content, brelPoint, bx, by)
 	local groups = buffGroups(la.buffMax)
 
-	c.buffs:SetAuraGroupFilterString("category", L.FILTERS.buffsMine)
-	c.buffs:SetAuraGroupMaxFrameCount("category", groups.category.max)
-	c.buffs:SetAuraGroupLayout("category", {
-		elementWidth = la.buffSize,
-		elementHeight = la.buffSize,
-		elementSpacing = L.AURA_SPACING,
-	})
-	c.buffs:SetAuraGroupEnabled("category", la.buffs and groups.category.enabled)
-
 	c.buffs:SetAuraGroupFilterString("listMine", L.FILTERS.buffsMine)
 	c.buffs:SetAuraGroupMaxFrameCount("listMine", groups.listMine.max)
 	c.buffs:SetAuraGroupLayout("listMine", {
@@ -994,7 +956,7 @@ local function configureContainers(state, la, ga)
 	})
 	local fIds = defensiveIds()
 	c.defensives:SetAuraGroupCandidateFilters("defensives", { includeSpellIDs = fIds })
-	c.defensives:SetAuraGroupEnabled("defensives", la.defensives and listSupport == true and next(fIds) ~= nil)
+	c.defensives:SetAuraGroupEnabled("defensives", la.defensives and next(fIds) ~= nil)
 	applyFlow(c.defensives, la.defensiveAnchor, la.defensiveGrowth)
 
 	local cpoint, crelPoint, cx, cy = L.AuraPoint(la.centerAnchor, L.AURA_INSET, la.centerX, la.centerY)
@@ -1035,18 +997,6 @@ local function configureEngineButtons(state, la, ga)
 		c.debuffs,
 		"debuffs",
 		la.debuffSize,
-		la.swipe,
-		la.durationText,
-		border,
-		state.buttonMeta,
-		p,
-		fontSize,
-		auraTooltip
-	)
-	styleGroupButtons(
-		c.buffs,
-		"category",
-		la.buffSize,
 		la.swipe,
 		la.durationText,
 		border,
@@ -1289,10 +1239,6 @@ function Auras.InvalidateLists()
 	listCache = {}
 end
 
-function Auras.ListSupport()
-	return listSupport
-end
-
 function Auras.IsSecret()
 	return secret
 end
@@ -1310,130 +1256,6 @@ local function applyPendingStyles()
 			end
 		end
 	end
-end
-
-local function ensureProbeContainer()
-	if probeContainer then
-		return probeContainer
-	end
-	local ok, result = pcall(function()
-		local holder = CreateFrame("Frame", nil, UIParent)
-		holder:SetSize(1, 1)
-		holder:SetPoint("CENTER", UIParent, "CENTER", -10000, -10000)
-		holder:SetAlpha(0)
-		local container = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
-		container:SetSize(1, 1)
-		container:AddAuraGroup("probe", "HELPFUL", {
-			maxFrameCount = 1,
-			candidateFilters = { includeSpellIDs = {} },
-		})
-		container:SetAuraGroupEnabled("probe", false)
-		container:SetUnit("player")
-		return container
-	end)
-	if not ok then
-		probeError = tostring(result)
-		return nil
-	end
-	probeContainer = result
-	return probeContainer
-end
-
-local function firstPlayerBuffId()
-	local ok, auras = pcall(C_UnitAuras.GetUnitAuras, "player", "HELPFUL")
-	if not ok or type(auras) ~= "table" then
-		return nil
-	end
-	for _, aura in ipairs(toPlain(auras)) do
-		if aura.spellId then
-			return aura.spellId
-		end
-	end
-	return nil
-end
-
-local function probeStep(container, ids, expected, onDone)
-	local ok = pcall(function()
-		container:SetAuraGroupCandidateFilters("probe", { includeSpellIDs = ids })
-		container:SetAuraGroupEnabled("probe", true)
-		container:UpdateAllAuras()
-	end)
-	if not ok then
-		onDone(nil, "probe configure failed")
-		return
-	end
-	C_Timer.NewTimer(0.1, function()
-		local okCount, count = pcall(container.GetAuraGroupFrameCount, container, "probe")
-		pcall(container.SetAuraGroupEnabled, container, "probe", false)
-		if not okCount or type(count) ~= "number" then
-			onDone(nil, "probe read failed")
-			return
-		end
-		onDone(count == expected, nil)
-	end)
-end
-
-local function finishProbe(hit, missOrErr, isError)
-	probeRunning = false
-	if isError then
-		listSupport = false
-		probeError = missOrErr
-		return
-	end
-	probeError = nil
-	local wasSupported = listSupport == true
-	listSupport = hit and missOrErr
-	if listSupport == true and not wasSupported then
-		local m = ns.addon:GetModule("RaidFrames", true)
-		if m then
-			m:Refresh()
-		end
-	end
-end
-
-local function runProbe()
-	if probeRunning then
-		return
-	end
-	local spellId = firstPlayerBuffId()
-	if not spellId then
-		listSupport = nil
-		return
-	end
-	local container = ensureProbeContainer()
-	if not container then
-		listSupport = false
-		return
-	end
-	probeRunning = true
-	probeStep(container, { [spellId] = true }, 1, function(hit, err)
-		if err then
-			finishProbe(nil, err, true)
-			return
-		end
-		probeStep(container, { [L.PROBE_ABSENT_SPELL] = true }, 0, function(miss, err2)
-			if err2 then
-				finishProbe(nil, err2, true)
-				return
-			end
-			finishProbe(hit, miss, false)
-		end)
-	end)
-end
-
-local function maybeRunProbe()
-	if secret or listSupport == true then
-		return
-	end
-	if InCombatLockdown() then
-		return
-	end
-	local now = GetTime()
-	if now - lastProbeAttempt < 30 then
-		return
-	end
-	lastProbeAttempt = now
-	runProbe()
 end
 
 local function syncMode()
@@ -1454,7 +1276,6 @@ local function syncMode()
 			for unit in pairs(unitButtons) do
 				markDirty(unit)
 			end
-			maybeRunProbe()
 		end
 	end
 	-- Combat lockdown can end without a secret-mode transition; retry here so a
@@ -1484,22 +1305,13 @@ function Auras.Start()
 	if not moduleFrame then
 		moduleFrame = CreateFrame("Frame", nil, UIParent)
 	end
-	moduleFrame:SetScript("OnEvent", function(_, event)
-		if event == "UNIT_AURA" then
-			maybeRunProbe()
-		else
-			syncMode()
-		end
+	moduleFrame:SetScript("OnEvent", function()
+		syncMode()
 	end)
 	moduleFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 	moduleFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 	moduleFrame:RegisterEvent("ENCOUNTER_START")
 	moduleFrame:RegisterEvent("ENCOUNTER_END")
-	moduleFrame:RegisterUnitEvent("UNIT_AURA", "player")
-
-	if not secret then
-		maybeRunProbe()
-	end
 
 	ticker = C_Timer.NewTicker(0.5, syncMode)
 end
@@ -1557,6 +1369,44 @@ function Auras.ClearSample(frame)
 		icon:Hide()
 	end
 	state.luaIcons.center:Hide()
+end
+
+local function idSetCount(ids)
+	local n = 0
+	for _ in pairs(ids) do
+		n = n + 1
+	end
+	return n
+end
+
+local function sortedIdList(ids)
+	local arr = {}
+	for id in pairs(ids) do
+		arr[#arr + 1] = id
+	end
+	table.sort(arr)
+	local out = {}
+	for i = 1, math.min(10, #arr) do
+		out[i] = tostring(arr[i])
+	end
+	if #out == 0 then
+		return "none"
+	end
+	return table.concat(out, ",")
+end
+
+local function sourceIdList(unit, filter)
+	local ok, result = pcall(C_UnitAuras.GetUnitAuras, unit, filter)
+	if not ok or type(result) ~= "table" then
+		return "rejected"
+	end
+	local ids = {}
+	for _, aura in ipairs(toPlain(result)) do
+		if aura.spellId then
+			ids[aura.spellId] = true
+		end
+	end
+	return sortedIdList(ids)
 end
 
 ns.Debug:RegisterChecks("RaidFrames", function()
@@ -1627,13 +1477,84 @@ ns.Debug:RegisterChecks("RaidFrames", function()
 			end,
 		},
 		{
-			name = "auras list support",
+			name = "auras buff groups",
 			run = function()
 				local m = ns.addon:GetModule("RaidFrames", true)
 				if not (m and m:IsEnabled()) then
 					return "SKIP", "module disabled"
 				end
-				return "INFO", tostring(listSupport), probeError
+				local layoutKey
+				for _, state in pairs(states) do
+					if state.layoutKey then
+						layoutKey = state.layoutKey
+						break
+					end
+				end
+				if not layoutKey then
+					return "SKIP", "no configured button"
+				end
+				local p = profile()
+				local la = p.layouts[layoutKey].auras
+				local ga = p.auras
+				local groups = buffGroups(la.buffMax)
+				local fIds = defensiveIds()
+				local defOn = la.defensives and next(fIds) ~= nil
+				local userList = ga.buffs or {}
+				local keys = {}
+				for i, e in ipairs(userList) do
+					if i > 8 then
+						break
+					end
+					local key = L.EntryKey(e)
+					if key then
+						if e.mineOnly then
+							key = key .. " (mine)"
+						end
+						keys[#keys + 1] = key
+					end
+				end
+				local userStr = "none"
+				if #userList > 0 then
+					userStr = table.concat(keys, ",")
+					if #userList > 8 then
+						userStr = userStr .. ",+" .. (#userList - 8)
+					end
+				end
+				return "INFO",
+					"secret=" .. tostring(secret),
+					"layout=" .. layoutKey,
+					"buffs=" .. tostring(la.buffs),
+					"ownOnly=" .. tostring(ga.ownBuffsOnly == true),
+					"mine=" .. (groups.listMine.enabled and tostring(idSetCount(groups.listMine.ids)) or "off"),
+					"any=" .. (groups.listAny.enabled and tostring(idSetCount(groups.listAny.ids)) or "off"),
+					"def=" .. (defOn and tostring(idSetCount(fIds)) or "off"),
+					"user=" .. userStr
+			end,
+		},
+		{
+			name = "auras buff sources",
+			run = function()
+				local m = ns.addon:GetModule("RaidFrames", true)
+				if not (m and m:IsEnabled()) then
+					return "SKIP", "module disabled"
+				end
+				if secret then
+					return "INFO", "secret"
+				end
+				local shownIds = {}
+				for _, state in pairs(states) do
+					if state.lua and state.lua:IsShown() and state.lastBuffs then
+						for _, aura in ipairs(state.lastBuffs) do
+							if aura.spellId then
+								shownIds[aura.spellId] = true
+							end
+						end
+					end
+				end
+				return "INFO",
+					"shown=" .. sortedIdList(shownIds),
+					"all=" .. sourceIdList("player", "HELPFUL"),
+					"ric=" .. sourceIdList("player", L.FILTERS.buffsRaid)
 			end,
 		},
 		{

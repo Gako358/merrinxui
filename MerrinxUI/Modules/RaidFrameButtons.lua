@@ -100,24 +100,51 @@ local function createEdges(parent, thickness, inset, layer)
 	return { top, bottom, left, right }
 end
 
+local function paintAggro(content, status)
+	local r, g, b
+	if content.aggroEnabled then
+		r, g, b = L.AggroColor(status, content.aggroMinLevel, profile().aggroColors)
+	end
+	local level = r and status or false
+	if level == content.aggroLevel then
+		return
+	end
+	content.aggroLevel = level
+	local lit = level ~= false
+	local showBorder, showTint, showGlow = L.AggroStyleFlags(content.aggroStyle)
+
+	for _, edge in ipairs(content.aggroEdges) do
+		if r then
+			edge:SetColorTexture(r, g, b)
+		end
+		edge:SetShown(lit and showBorder)
+	end
+
+	if r then
+		content.aggroTint:SetColorTexture(r, g, b, (content.aggroTintAlpha or 0) / 100)
+	end
+	content.aggroTint:SetShown(lit and showTint)
+
+	for _, edge in ipairs(content.aggroGlow) do
+		if r then
+			edge:SetVertexColor(r, g, b, (content.aggroGlowAlpha or 0) / 100)
+		end
+		edge:SetShown(lit and showGlow)
+	end
+end
+
 -- UnitThreatSituation(unit) with no second argument reports the unit's own
 -- aggro state against its current target, matching Blizzard's raid frames.
-local function updateThreatBorder(button)
+local function updateAggro(button)
 	local content = Content(button)
 	if not content then
 		return
 	end
-	if not content.aggroEnabled or not content.unit then
-		ApplyBorderColor(content, 0, 0, 0)
-		return
+	local status
+	if content.aggroEnabled and content.unit then
+		status = Plain(UnitThreatSituation(content.unit))
 	end
-	local status = Plain(UnitThreatSituation(content.unit))
-	local tr, tg, tb = L.ThreatColor(status)
-	if tr then
-		ApplyBorderColor(content, tr, tg, tb)
-	else
-		ApplyBorderColor(content, 0, 0, 0)
-	end
+	paintAggro(content, status)
 end
 
 function Buttons.Content(button)
@@ -171,6 +198,24 @@ function Buttons.Init(button, isPreview)
 	content.power.bg = content.power:CreateTexture(nil, "BACKGROUND")
 	content.power.bg:SetAllPoints()
 	content.power:Hide()
+
+	local aggro = CreateFrame("Frame", nil, content)
+	aggro:SetFrameLevel(content:GetFrameLevel() + 2)
+	aggro:SetAllPoints(content)
+	content.aggroEdges = createEdges(aggro, 1, 0, "OVERLAY")
+	for _, edge in ipairs(content.aggroEdges) do
+		edge:Hide()
+	end
+	content.aggroGlow = createEdges(aggro, 1, L.BORDER, "ARTWORK")
+	for i, edge in ipairs(content.aggroGlow) do
+		edge:SetTexture(ns.Media:Icon("glow"))
+		edge:SetTexCoord(unpack(L.AGGRO_GLOW_COORDS[i]))
+		edge:SetBlendMode("BLEND")
+		edge:Hide()
+	end
+	content.aggroTint = content.health:CreateTexture(nil, "OVERLAY", nil, -1)
+	content.aggroTint:SetAllPoints(content.health)
+	content.aggroTint:Hide()
 
 	content.role = content:CreateTexture(nil, "ARTWORK")
 	content.role:SetTexture(L.ROLE_TEXTURE)
@@ -312,6 +357,10 @@ function Buttons.ApplyStyle(button, layoutKey)
 	content.healEnabled = p.incomingHeals
 	content.absorbEnabled = p.absorbs
 	content.aggroEnabled = p.aggro
+	content.aggroStyle = p.aggroStyle
+	content.aggroMinLevel = p.aggroMinLevel
+	content.aggroTintAlpha = p.aggroTintAlpha
+	content.aggroGlowAlpha = p.aggroGlowAlpha
 	content.roleEnabled = p.roleIcon
 	content.leaderEnabled = p.leaderIcon
 	content.markerEnabled = p.raidMarker
@@ -325,6 +374,16 @@ function Buttons.ApplyStyle(button, layoutKey)
 	content.dispelEdges[4]:SetWidth(thickness)
 	content.dispelStyle = p.auras.dispelStyle
 	content.dispelTintAlpha = p.auras.dispelTintAlpha
+
+	content.aggroEdges[1]:SetHeight(p.aggroThickness)
+	content.aggroEdges[2]:SetHeight(p.aggroThickness)
+	content.aggroEdges[3]:SetWidth(p.aggroThickness)
+	content.aggroEdges[4]:SetWidth(p.aggroThickness)
+	content.aggroGlow[1]:SetHeight(p.aggroGlowSize)
+	content.aggroGlow[2]:SetHeight(p.aggroGlowSize)
+	content.aggroGlow[3]:SetWidth(p.aggroGlowSize)
+	content.aggroGlow[4]:SetWidth(p.aggroGlowSize)
+	content.aggroLevel = nil
 
 	ns.Media:SetFont(content.name, p.font, p.fontSize, "")
 	content.name:SetShadowOffset(1, -1)
@@ -367,6 +426,7 @@ function Buttons.Update(button)
 		content.absorb:Hide()
 		content.power:SetValue(0)
 		ApplyBorderColor(content, 0, 0, 0)
+		paintAggro(content, nil)
 		Buttons.UpdateGroup(button)
 		Buttons.UpdateRange(button)
 		return
@@ -410,7 +470,7 @@ function Buttons.Update(button)
 
 	Buttons.UpdatePower(button)
 
-	updateThreatBorder(button)
+	updateAggro(button)
 	Buttons.UpdateGroup(button)
 	Buttons.UpdateRange(button)
 end
@@ -612,16 +672,7 @@ function Buttons.ShowSample(frame, sample)
 	content.ready:Hide()
 	content.rez:Hide()
 
-	if content.aggroEnabled then
-		local tr, tg, tb = L.ThreatColor(sample.threat)
-		if tr then
-			ApplyBorderColor(content, tr, tg, tb)
-		else
-			ApplyBorderColor(content, 0, 0, 0)
-		end
-	else
-		ApplyBorderColor(content, 0, 0, 0)
-	end
+	paintAggro(content, sample.threat)
 
 	content:SetAlpha(1)
 end
@@ -656,7 +707,7 @@ function Buttons.Start()
 				local content = Content(button)
 				if content and content:IsVisible() then
 					Buttons.UpdateRange(button)
-					updateThreatBorder(button)
+					updateAggro(button)
 				end
 			end
 		end)
@@ -759,6 +810,27 @@ ns.Debug:RegisterChecks("RaidFrames", function()
 					end
 				end
 				return "INFO", "nil"
+			end,
+		},
+		{
+			name = "buttons aggro",
+			run = function()
+				if not moduleEnabled() then
+					return "SKIP", "module disabled"
+				end
+				local p = profile()
+				local lit = 0
+				for button in pairs(tracked) do
+					local content = Content(button)
+					if content and content.aggroLevel then
+						lit = lit + 1
+					end
+				end
+				return "INFO",
+					"enabled=" .. tostring(p.aggro),
+					"style=" .. tostring(p.aggroStyle),
+					"min=" .. tostring(p.aggroMinLevel),
+					"lit=" .. lit
 			end,
 		},
 	}

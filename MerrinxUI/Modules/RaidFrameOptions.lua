@@ -45,14 +45,7 @@ local function familiesForBuffs()
 end
 
 local function listStatusText(module)
-	local supported = ns.RaidFrameAuras.ListSupport()
-	local status = "not tested yet"
-	if supported == true then
-		status = "supported"
-	elseif supported == false then
-		status = "not supported"
-	end
-	local text = "Spell list in combat: " .. status
+	local text = "Buffs and defensives show only listed spells, in and out of combat."
 	local families = familiesForBuffs()
 	local _, _, unresolvedBuffs = ns.RaidFrameLogic.ListIds(module.db.profile.auras.buffs, families)
 	local _, _, unresolvedDefensives = ns.RaidFrameLogic.ListIds(module.db.profile.auras.defensives, families)
@@ -62,7 +55,6 @@ local function listStatusText(module)
 	if #unresolvedDefensives > 0 then
 		text = text .. "\nUnresolved defensives: " .. table.concat(unresolvedDefensives, ", ")
 	end
-	text = text .. "\nWithout list support, in-combat buffs fall back to all your own buffs and defensives are hidden."
 	return text
 end
 
@@ -175,6 +167,153 @@ local function auraListGroup(module, listKey, label, order, isBuff)
 		}
 	end
 	return { type = "group", name = label, inline = true, order = order, args = args }
+end
+
+local function aggroHighlightGroup(module)
+	local function get(key)
+		return function()
+			return module.db.profile[key]
+		end
+	end
+	local function set(key)
+		return function(_, value)
+			module.db.profile[key] = value
+			module:Refresh()
+			notifyChange()
+		end
+	end
+	local function notAggro()
+		return not module.db.profile.aggro
+	end
+	local function styleFlags()
+		return ns.RaidFrameLogic.AggroStyleFlags(module.db.profile.aggroStyle)
+	end
+
+	local args = {
+		aggro = { type = "toggle", name = "Enabled", order = 1, get = get("aggro"), set = set("aggro") },
+		aggroStyle = {
+			type = "select",
+			name = "Style",
+			order = 2,
+			values = function()
+				return ns.RaidFrameLogic.AGGRO_STYLE_VALUES
+			end,
+			disabled = notAggro,
+			get = get("aggroStyle"),
+			set = set("aggroStyle"),
+		},
+		aggroMinLevel = {
+			type = "select",
+			name = "Minimum threat",
+			order = 3,
+			values = function()
+				return ns.RaidFrameLogic.AGGRO_LEVEL_VALUES
+			end,
+			desc = "Any threat: higher threat than the tank. Has aggro: tanking, possibly insecurely. "
+				.. "Tanking only: securely tanking.",
+			disabled = notAggro,
+			get = get("aggroMinLevel"),
+			set = set("aggroMinLevel"),
+		},
+		aggroThickness = {
+			type = "range",
+			name = "Border thickness",
+			order = 4,
+			min = 1,
+			max = 8,
+			step = 1,
+			disabled = function()
+				local hasBorder = styleFlags()
+				return notAggro() or not hasBorder
+			end,
+			get = get("aggroThickness"),
+			set = set("aggroThickness"),
+		},
+		aggroTintAlpha = {
+			type = "range",
+			name = "Tint opacity",
+			order = 5,
+			min = 5,
+			max = 100,
+			step = 5,
+			disabled = function()
+				local _, hasTint = styleFlags()
+				return notAggro() or not hasTint
+			end,
+			get = get("aggroTintAlpha"),
+			set = set("aggroTintAlpha"),
+		},
+		aggroGlowSize = {
+			type = "range",
+			name = "Glow size",
+			order = 6,
+			min = 2,
+			max = 16,
+			step = 1,
+			disabled = function()
+				local _, _, hasGlow = styleFlags()
+				return notAggro() or not hasGlow
+			end,
+			get = get("aggroGlowSize"),
+			set = set("aggroGlowSize"),
+		},
+		aggroGlowAlpha = {
+			type = "range",
+			name = "Glow opacity",
+			order = 7,
+			min = 10,
+			max = 100,
+			step = 5,
+			disabled = function()
+				local _, _, hasGlow = styleFlags()
+				return notAggro() or not hasGlow
+			end,
+			get = get("aggroGlowAlpha"),
+			set = set("aggroGlowAlpha"),
+		},
+		aggroResetColors = {
+			type = "execute",
+			name = "Reset colours",
+			order = 9,
+			disabled = notAggro,
+			func = function()
+				for key, c in pairs(ns.RaidFrameLogic.AggroColorMap(nil)) do
+					module.db.profile.aggroColors[key] = { r = c.r, g = c.g, b = c.b }
+				end
+				module:Refresh()
+				notifyChange()
+			end,
+		},
+	}
+
+	for i, key in ipairs(ns.RaidFrameLogic.AGGRO_COLOR_KEYS) do
+		local label = key:sub(1, 1):upper() .. key:sub(2)
+		args["aggroColor" .. label] = {
+			type = "color",
+			name = ns.RaidFrameLogic.AGGRO_LEVEL_VALUES[i] .. " colour",
+			hasAlpha = false,
+			order = 8 + i * 0.1,
+			disabled = notAggro,
+			get = function()
+				local c = module.db.profile.aggroColors[key]
+				return c.r, c.g, c.b
+			end,
+			set = function(_, r, g, b)
+				local c = module.db.profile.aggroColors[key]
+				c.r, c.g, c.b = r, g, b
+				module:Refresh()
+				notifyChange()
+			end,
+		}
+	end
+
+	return {
+		type = "group",
+		name = "Aggro highlight",
+		inline = true,
+		order = 20,
+		args = args,
+	}
 end
 
 local function generalTab(module)
@@ -290,7 +429,6 @@ local function generalTab(module)
 				get = get("resurrect"),
 				set = set("resurrect"),
 			},
-			aggro = { type = "toggle", name = "Aggro border", order = 13, get = get("aggro"), set = set("aggro") },
 			incomingHeals = {
 				type = "toggle",
 				name = "Incoming heals",
@@ -336,6 +474,7 @@ local function generalTab(module)
 				get = get("tooltipHideInCombat"),
 				set = set("tooltipHideInCombat"),
 			},
+			aggroHighlight = aggroHighlightGroup(module),
 		},
 	}
 end
@@ -827,10 +966,10 @@ local function aurasTab(module)
 		limitation = {
 			type = "description",
 			order = 1,
-			name = "In combat the game hides aura details from addons. Your spell lists, the hide list and "
-				.. "per-spell 'mine only' apply out of combat. In combat, the buff and defensive lists still apply "
-				.. "if the game supports spell lists (status below); the debuff list and the hide list never do, "
-				.. "and the default categories are shown instead.",
+			name = "In combat the game hides aura details from addons. Buff and defensive lists, 'mine only' and "
+				.. "hidden spells still apply in combat by spell ID; spell names count only if they match a known "
+				.. "spell. The debuff list and hidden debuffs apply out of combat only; in combat the default "
+				.. "debuff categories are shown.",
 		},
 		debuffScope = {
 			type = "select",
