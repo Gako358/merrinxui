@@ -122,3 +122,30 @@ function MerchantLogic.ExpectedValue(outcomes, priceOf)
 
 	return math.floor(total + 0.5)
 end
+
+function MerchantLogic.MarketPriceFn(api)
+	if type(api) ~= "table" or type(api.version) ~= "number" or api.version < 1 then
+		return nil
+	end
+	if type(api.GetMarketPrice) ~= "function" then
+		return nil
+	end
+	return api.GetMarketPrice
+end
+
+function MerchantLogic.FirstPrice(sources, itemID)
+	if type(sources) ~= "table" then
+		return nil
+	end
+
+	for _, source in ipairs(sources) do
+		if type(source) == "function" then
+			local value = source(itemID)
+			if type(value) == "number" then
+				return value
+			end
+		end
+	end
+
+	return nil
+end

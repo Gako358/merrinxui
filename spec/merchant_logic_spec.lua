@@ -77,4 +77,66 @@ describe("MerchantLogic", function()
 			return nil
 		end))
 	end)
+
+	it("MarketPriceFn validates the api shape before returning the getter", function()
+		local getter = function() end
+		assert.is_nil(L.MarketPriceFn(nil))
+		assert.is_nil(L.MarketPriceFn({}))
+		assert.is_nil(L.MarketPriceFn({ version = 0, GetMarketPrice = getter }))
+		assert.is_nil(L.MarketPriceFn({ version = 1, GetMarketPrice = 1 }))
+		assert.are.equal(getter, L.MarketPriceFn({ version = 1, GetMarketPrice = getter }))
+		assert.are.equal(getter, L.MarketPriceFn({ version = 2, GetMarketPrice = getter }))
+	end)
+
+	it("FirstPrice returns the first numeric result, 0 counts", function()
+		assert.are.equal(
+			120,
+			L.FirstPrice({
+				function()
+					return nil
+				end,
+				function()
+					return 120
+				end,
+			})
+		)
+		assert.are.equal(
+			300,
+			L.FirstPrice({
+				function()
+					return 300
+				end,
+				function()
+					return 120
+				end,
+			})
+		)
+		assert.is_nil(L.FirstPrice({
+			function()
+				return nil
+			end,
+			function()
+				return nil
+			end,
+		}))
+		assert.are.equal(
+			7,
+			L.FirstPrice({
+				function()
+					return "12"
+				end,
+				function()
+					return 7
+				end,
+			})
+		)
+		assert.are.equal(
+			0,
+			L.FirstPrice({
+				function()
+					return 0
+				end,
+			})
+		)
+	end)
 end)

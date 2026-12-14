@@ -277,6 +277,7 @@ read_globals = {
 	"GetTrackingTexture",
 	"PlaySound",
 	"SOUNDKIT",
+	"MerrinxUI_AuctioneerAPI",
 	"GetInventoryItemDurability",
 	"GetActionInfo",
 	"PlaceAction",

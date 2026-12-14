@@ -53,6 +53,64 @@ local function itemSellPrice(itemID, link)
 	return 0
 end
 
+local function auctionatorGetter()
+	local auctionator = _G.Auctionator
+	local api = type(auctionator) == "table" and auctionator.API
+	local v1 = type(api) == "table" and api.v1
+	local getPrice = type(v1) == "table" and v1.GetAuctionPriceByItemID
+	if type(getPrice) ~= "function" then
+		return nil
+	end
+	return getPrice
+end
+
+local function auctionatorPrice(itemID)
+	local auctionator = _G.Auctionator
+	local api = type(auctionator) == "table" and auctionator.API
+	local v1 = type(api) == "table" and api.v1
+	local getPrice = type(v1) == "table" and v1.GetAuctionPriceByItemID
+	if type(getPrice) ~= "function" then
+		return nil
+	end
+
+	local ok, price = pcall(getPrice, addonName, itemID)
+	if not ok then
+		ok, price = pcall(getPrice, itemID)
+	end
+	if not ok then
+		return nil
+	end
+	if issecretvalue(price) then
+		return nil
+	end
+	if type(price) == "table" then
+		if not issecretvalue(price.price) and type(price.price) == "number" then
+			return price.price
+		end
+		if not issecretvalue(price.value) and type(price.value) == "number" then
+			return price.value
+		end
+		return nil
+	end
+	if type(price) == "number" then
+		return price
+	end
+	return nil
+end
+
+local function auctioneerPrice(itemID)
+	local fn = L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI)
+	if type(fn) ~= "function" then
+		return nil
+	end
+
+	local ok, price = pcall(fn, itemID)
+	if not ok or issecretvalue(price) or type(price) ~= "number" or price <= 0 then
+		return nil
+	end
+	return price
+end
+
 local function readBagItem(bag, slot)
 	if type(C_Container) ~= "table" or type(C_Container.GetContainerItemInfo) ~= "function" then
 		return nil
@@ -114,37 +172,7 @@ function Merchant:Refresh()
 end
 
 function Merchant:PriceOf(itemID)
-	local auctionator = _G.Auctionator
-	local api = type(auctionator) == "table" and auctionator.API
-	local v1 = type(api) == "table" and api.v1
-	local getPrice = type(v1) == "table" and v1.GetAuctionPriceByItemID
-	if type(getPrice) ~= "function" then
-		return nil
-	end
-
-	local ok, price = pcall(getPrice, addonName, itemID)
-	if not ok then
-		ok, price = pcall(getPrice, itemID)
-	end
-	if not ok then
-		return nil
-	end
-	if issecretvalue(price) then
-		return nil
-	end
-	if type(price) == "table" then
-		if not issecretvalue(price.price) and type(price.price) == "number" then
-			return price.price
-		end
-		if not issecretvalue(price.value) and type(price.value) == "number" then
-			return price.value
-		end
-		return nil
-	end
-	if type(price) == "number" then
-		return price
-	end
-	return nil
+	return L.FirstPrice({ auctioneerPrice, auctionatorPrice }, itemID)
 end
 
 function Merchant:DisenchantValue(itemID)
@@ -194,10 +222,7 @@ function Merchant:OnTooltip(tooltip, data)
 	if type(GetCoinTextureString) ~= "function" then
 		return
 	end
-	local auctionator = _G.Auctionator
-	local api = type(auctionator) == "table" and auctionator.API
-	local v1 = type(api) == "table" and api.v1
-	if type(v1) ~= "table" or type(v1.GetAuctionPriceByItemID) ~= "function" then
+	if L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI) == nil and auctionatorGetter() == nil then
 		return
 	end
 
@@ -600,6 +625,12 @@ function Merchant:GetDebugChecks()
 					n = n + 1
 				end
 				return "INFO", n, self.db.profile.sellJunk == true
+			end,
+		},
+		{
+			name = "price-sources",
+			run = function()
+				return "INFO", L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI) ~= nil, auctionatorGetter() ~= nil
 			end,
 		},
 	}
