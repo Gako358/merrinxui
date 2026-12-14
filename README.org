@@ -80,10 +80,7 @@ QoLData content listed in =MerrinxUI/Modules/QoLData/OneForAll-NOTICE.txt=.
 
 The bundled What's Training spell data remains derived from What's Training by fusionpit (MIT).
 
-Profession features (Recipe Book, where to train, prices and disenchant) are ported from
-SlappyUI by Slappypotter with permission (see
-=MerrinxUI/Modules/ProfessionData/SlappyUI-NOTICE.txt=); the addon bundles LibProfessionDB-1.0
-by Pimptasty (MIT).
+Thank you to SlappyUI by Slappypotter. The addon bundles LibProfessionDB-1.0 by Pimptasty (MIT).
 
 Transport round-trip times are derived from NauticusClassicResurrected by psynct (MIT, commit
 =ddef085262519647e8a407fc217c9258c743dcc1=).
