@@ -229,7 +229,7 @@ local function addDisenchantTooltip(tooltip, data)
 
 	tooltip:AddDoubleLine(
 		"Disenchant results:",
-		estimate.grossDE and GetCoinTextureString(estimate.grossDE) or "",
+		estimate.grossDE and C_CurrencyInfo.GetCoinTextureString(estimate.grossDE) or "",
 		1,
 		0.82,
 		0,
@@ -246,7 +246,7 @@ local function addDisenchantTooltip(tooltip, data)
 			"%d%% (%s x %s)",
 			outcome.chance or 0,
 			amount,
-			outcome.price and GetCoinTextureString(outcome.price) or "?"
+			outcome.price and C_CurrencyInfo.GetCoinTextureString(outcome.price) or "?"
 		)
 		tooltip:AddDoubleLine(
 			string.format("  |T%s:14:14:0:0|t %s", tostring(itemIcon(outcome.id)), outcome.name or "?"),

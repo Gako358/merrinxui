@@ -513,9 +513,9 @@ function Professions:Money(copper)
 		return "--"
 	end
 	if copper < 0 then
-		return "-" .. GetCoinTextureString(-copper)
+		return "-" .. C_CurrencyInfo.GetCoinTextureString(-copper)
 	end
-	return GetCoinTextureString(math.floor(copper + 0.5))
+	return C_CurrencyInfo.GetCoinTextureString(math.floor(copper + 0.5))
 end
 
 function Professions:GetTabOptions()
