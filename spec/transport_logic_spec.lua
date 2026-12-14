@@ -377,32 +377,47 @@ describe("TransportLogic", function()
 		assert.are.equal(50, store.routes[1].trips[1])
 	end)
 
-	it("TR26: DockLines formats a departure countdown, a learning placeholder, and dedupes", function()
+	it("TR26: DockRows reports a departure countdown with progress, a learning row, and dedupes", function()
 		local routes = { { id = 1, stops = { { name = "Ratchet" }, { name = "Booty Bay" } } } }
 		local store = { routes = { [1] = { departures = { [1] = 1000 }, observed = {}, trips = {}, rtt = 300 } } }
 
-		local lines = T.DockLines(routes, store, {
+		local rows = T.DockRows(routes, store, {
 			{ route = 1, stop = 1, distance = 10 },
 			{ route = 1, stop = 1, distance = 20 },
 		}, 900)
-		assert.are.same({ "To Booty Bay: departs 1:40" }, lines)
+		assert.are.same({
+			{ key = "1:1", from = "Ratchet", dest = "Booty Bay", remaining = 100, progress = 1 - 100 / 300 },
+		}, rows)
 
 		local learningStore = { routes = {} }
-		local learningLines = T.DockLines(routes, learningStore, { { route = 1, stop = 1, distance = 10 } }, 900)
-		assert.are.same({ "To Booty Bay: learning" }, learningLines)
+		local learningRows = T.DockRows(routes, learningStore, { { route = 1, stop = 1, distance = 10 } }, 900)
+		assert.are.same({ { key = "1:1", from = "Ratchet", dest = "Booty Bay" } }, learningRows)
 	end)
 
-	it("TR27: AboardLines formats an arrival ETA and a learning placeholder", function()
+	it("TR26b: DockRows clamps progress and omits it without any known rtt", function()
+		local routes = { { id = 1, stops = { { name = "Ratchet" }, { name = "Booty Bay" } } } }
+		local far = { routes = { [1] = { departures = { [1] = 2000 }, observed = {}, trips = {}, rtt = 300 } } }
+		assert.are.equal(0, T.DockRows(routes, far, { { route = 1, stop = 1, distance = 10 } }, 900)[1].progress)
+
+		local noRtt = { routes = { [1] = { departures = { [1] = 1000 }, observed = {}, trips = {} } } }
+		local row = T.DockRows(routes, noRtt, { { route = 1, stop = 1, distance = 10 } }, 900)[1]
+		assert.are.equal(100, row.remaining)
+		assert.is_nil(row.progress)
+	end)
+
+	it("TR27: AboardRows reports an arrival countdown with progress and a learning row", function()
 		local routes = { { id = 1, stops = { { name = "Ratchet" }, { name = "Booty Bay" } } } }
 		local store = { routes = { [1] = { departures = {}, observed = {}, trips = { [1] = 500 } } } }
 		local state = { legs = { { route = 1, leg = 1 } }, departAt = 1000 }
 
-		local lines = T.AboardLines(routes, store, state, 1400)
-		assert.are.same({ "Arriving Booty Bay in 1:40" }, lines)
+		local rows = T.AboardRows(routes, store, state, 1400)
+		assert.are.same({
+			{ key = "1:1", from = "Ratchet", dest = "Booty Bay", elapsed = 400, remaining = 100, progress = 0.8 },
+		}, rows)
 
 		local learningStore = { routes = { [1] = { departures = {}, observed = {}, trips = {} } } }
-		local learningLines = T.AboardLines(routes, learningStore, state, 1400)
-		assert.are.same({ "Arriving Booty Bay: learning" }, learningLines)
+		local learningRows = T.AboardRows(routes, learningStore, state, 1400)
+		assert.are.same({ { key = "1:1", from = "Ratchet", dest = "Booty Bay", elapsed = 400 } }, learningRows)
 	end)
 
 	it("TR28: ShouldAlert fires only once inside the lead window", function()

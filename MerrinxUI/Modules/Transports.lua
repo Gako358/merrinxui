@@ -12,6 +12,10 @@ local defaults = {
 		soundLead = 30,
 		font = FontLogic.GLOBAL,
 		fontSize = 12,
+		width = 220,
+		height = 14,
+		texture = FontLogic.GLOBAL,
+		barColor = { r = 0.3, g = 0.8, b = 0.65 },
 		position = { point = "CENTER", x = 0, y = 250 },
 	},
 	global = {
@@ -20,10 +24,15 @@ local defaults = {
 }
 
 local TICK_INTERVAL = 1
-local PAD = 4
-local LINE_GAP = 2
+local PAD = 3
+local GAP = 2
+local ROW_GAP = 5
+local UNKNOWN_ALPHA = 0.35
+local URGENT = { r = 1, g = 0.55, b = 0.15 }
 local TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local EDGE = { bgFile = TEXTURE, edgeFile = TEXTURE, edgeSize = 1 }
+local PREVIEW = { key = "preview", from = "Ratchet", dest = "Booty Bay", remaining = 83, progress = 0.6 }
 
 local function vecXY(v)
 	if type(v) ~= "table" then
@@ -49,7 +58,7 @@ function Transports:OnInitialize()
 	frame:SetClampedToScreen(true)
 	frame:Hide()
 	frame:SetBackdrop(EDGE)
-	frame:SetBackdropColor(0, 0, 0, 0.6)
+	frame:SetBackdropColor(0, 0, 0, 0.7)
 	frame:SetBackdropBorderColor(0, 0, 0, 1)
 	self.frame = frame
 
@@ -292,66 +301,141 @@ function Transports:CheckAlerts(now)
 	end
 end
 
-function Transports:OnMediaChanged(_, mediatype, key)
-	if mediatype == "font" and (key == nil or key == ns.Media:Resolve("font", self.db.profile.font)) then
-		self:Layout()
-	end
+function Transports:OnMediaChanged()
+	self:Layout()
+end
+
+local function createRow(parent)
+	local row = {}
+
+	row.title = parent:CreateFontString(nil, "OVERLAY")
+	row.title:SetJustifyH("LEFT")
+	row.title:SetWordWrap(false)
+
+	row.holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+	row.holder:SetBackdrop(EDGE)
+	row.holder:SetBackdropColor(0, 0, 0, 0)
+	row.holder:SetBackdropBorderColor(0, 0, 0, 1)
+
+	row.status = CreateFrame("StatusBar", nil, row.holder)
+	row.status:SetPoint("TOPLEFT", 1, -1)
+	row.status:SetPoint("BOTTOMRIGHT", -1, 1)
+	row.status:SetMinMaxValues(0, 1)
+
+	row.track = row.status:CreateTexture(nil, "BACKGROUND")
+	row.track:SetAllPoints()
+
+	row.spark = row.status:CreateTexture(nil, "OVERLAY")
+	row.spark:SetTexture(SPARK)
+	row.spark:SetBlendMode("ADD")
+
+	row.label = row.status:CreateFontString(nil, "OVERLAY")
+	row.label:SetJustifyH("LEFT")
+	row.label:SetWordWrap(false)
+	row.label:SetPoint("LEFT", row.status, "LEFT", 4, 0)
+
+	row.time = row.status:CreateFontString(nil, "OVERLAY")
+	row.time:SetJustifyH("RIGHT")
+	row.time:SetPoint("RIGHT", row.status, "RIGHT", -4, 0)
+
+	return row
+end
+
+local function styleRow(row, p)
+	ns.Media:SetStatusBarTexture(row.status, p.texture)
+	ns.Media:SetFont(row.title, p.font, p.fontSize, "OUTLINE")
+	ns.Media:SetFont(row.time, p.font, p.fontSize, "OUTLINE")
+	ns.Media:SetFont(row.label, p.font, math.max(8, p.fontSize - 2), "OUTLINE")
+	row.title:SetTextColor(1, 1, 1, 1)
+	row.time:SetTextColor(1, 1, 1, 1)
+	row.label:SetTextColor(1, 1, 1, 0.75)
+	row.holder:SetHeight(p.height)
+	row.spark:ClearAllPoints()
+	row.spark:SetSize(12, math.max(8, (p.height - 2) * 2.2))
+	row.spark:SetPoint("CENTER", row.status:GetStatusBarTexture(), "RIGHT", 0, 0)
 end
 
 function Transports:Layout()
 	local p = self.db.profile
-	for _, fs in ipairs(self.pool) do
-		ns.Media:SetFont(fs, p.font, p.fontSize, "OUTLINE")
+	for _, row in ipairs(self.pool) do
+		styleRow(row, p)
 	end
 	self:Render()
 end
 
-function Transports:SetLines(lines)
+function Transports:FillRow(row, data, aboard)
 	local p = self.db.profile
-	local width, height, previous = 0, 0, nil
+	row.title:SetText(data.dest .. " |cff9a9a9afrom " .. data.from .. "|r")
 
-	for i, text in ipairs(lines) do
-		local fs = self.pool[i]
-		if fs == nil then
-			fs = self.frame:CreateFontString(nil, "OVERLAY")
-			fs:SetJustifyH("LEFT")
-			fs:SetWordWrap(false)
-			self.pool[i] = fs
+	local c = p.barColor
+	if data.remaining ~= nil then
+		if not aboard and data.remaining <= p.soundLead then
+			c = URGENT
 		end
-		ns.Media:SetFont(fs, p.font, p.fontSize, "OUTLINE")
-		fs:SetTextColor(1, 1, 1, 1)
-		fs:SetText(text)
-		fs:ClearAllPoints()
-		if previous == nil then
-			fs:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -PAD)
-		else
-			fs:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -LINE_GAP)
-			height = height + LINE_GAP
-		end
-		fs:Show()
-		width = math.max(width, fs:GetStringWidth())
-		height = height + fs:GetStringHeight()
-		previous = fs
+		local progress = data.progress or 1
+		row.status:SetValue(progress)
+		row.status:SetStatusBarColor(c.r, c.g, c.b, 1)
+		row.spark:SetShown(progress > 0 and progress < 1)
+		row.label:SetText(aboard and "Arrives in" or "Departs in")
+		row.time:SetText(ns.TransportLogic.FormatClock(data.remaining))
+	else
+		row.status:SetValue(1)
+		row.status:SetStatusBarColor(c.r, c.g, c.b, UNKNOWN_ALPHA)
+		row.spark:Hide()
+		row.label:SetText("Learning route")
+		row.time:SetText(aboard and "+" .. ns.TransportLogic.FormatClock(data.elapsed) or "")
 	end
-
-	for i = #lines + 1, #self.pool do
-		self.pool[i]:Hide()
-	end
-
-	self.frame:SetSize(width + 2 * PAD, height + 2 * PAD)
+	row.track:SetColorTexture(c.r * 0.2, c.g * 0.2, c.b * 0.2, 0.85)
 end
 
-function Transports:Lines()
+function Transports:SetRows(rows, aboard)
+	local p = self.db.profile
+	local headerH = p.fontSize + 4
+	local rowH = headerH + GAP + p.height
+	local top = PAD
+
+	for i, data in ipairs(rows) do
+		local row = self.pool[i]
+		if row == nil then
+			row = createRow(self.frame)
+			styleRow(row, p)
+			self.pool[i] = row
+		end
+
+		row.title:ClearAllPoints()
+		row.title:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -top)
+		row.title:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -PAD, -top)
+		row.title:SetHeight(headerH)
+
+		row.holder:ClearAllPoints()
+		row.holder:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -(top + headerH + GAP))
+		row.holder:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -PAD, -(top + headerH + GAP))
+
+		self:FillRow(row, data, aboard)
+		row.title:Show()
+		row.holder:Show()
+		top = top + rowH + ROW_GAP
+	end
+
+	for i = #rows + 1, #self.pool do
+		self.pool[i].title:Hide()
+		self.pool[i].holder:Hide()
+	end
+
+	self.frame:SetSize(p.width, top - ROW_GAP + PAD)
+end
+
+function Transports:Rows()
 	local routes = ns.TransportData.ROUTES
 	local store = self:Store()
 	local now = self:Now()
 
 	if self.state.phase == "aboard" then
-		return ns.TransportLogic.AboardLines(routes, store, self.state, now)
+		return ns.TransportLogic.AboardRows(routes, store, self.state, now), true
 	end
 
 	local near = self:Near(self.db.profile.nearRadius)
-	return ns.TransportLogic.DockLines(routes, store, near, now)
+	return ns.TransportLogic.DockRows(routes, store, near, now), false
 end
 
 function Transports:Render()
@@ -361,18 +445,18 @@ function Transports:Render()
 	end
 
 	if ns.Mover:IsUnlocked() then
-		self:SetLines({ "Transports" })
+		self:SetRows({ PREVIEW }, false)
 		self.frame:Show()
 		return
 	end
 
-	local lines = self:Lines()
-	if #lines == 0 then
+	local rows, aboard = self:Rows()
+	if #rows == 0 then
 		self.frame:Hide()
 		return
 	end
 
-	self:SetLines(lines)
+	self:SetRows(rows, aboard)
 	self.frame:Show()
 end
 
@@ -445,6 +529,7 @@ function Transports:GetTabOptions()
 			soundLead = {
 				type = "range",
 				name = "Alert lead time (sec)",
+				desc = "Departure bars also turn orange inside this window",
 				order = 4,
 				min = 5,
 				max = 120,
@@ -479,10 +564,65 @@ function Transports:GetTabOptions()
 					self:Layout()
 				end,
 			},
+			width = {
+				type = "range",
+				name = "Width",
+				order = 7,
+				min = 120,
+				max = 400,
+				step = 1,
+				get = get("width"),
+				set = function(_, value)
+					self.db.profile.width = value
+					self:Layout()
+				end,
+			},
+			height = {
+				type = "range",
+				name = "Bar height",
+				order = 8,
+				min = 6,
+				max = 40,
+				step = 1,
+				get = get("height"),
+				set = function(_, value)
+					self.db.profile.height = value
+					self:Layout()
+				end,
+			},
+			texture = {
+				type = "select",
+				name = "Bar texture",
+				order = 9,
+				dialogControl = "LSM30_Statusbar",
+				values = function()
+					return ns.Media:Values("statusbar", self.db.profile.texture)
+				end,
+				get = get("texture"),
+				set = function(_, value)
+					self.db.profile.texture = value
+					self:Layout()
+				end,
+			},
+			barColor = {
+				type = "color",
+				name = "Bar colour",
+				order = 10,
+				hasAlpha = false,
+				get = function()
+					local c = self.db.profile.barColor
+					return c.r, c.g, c.b, 1
+				end,
+				set = function(_, r, g, b)
+					local c = self.db.profile.barColor
+					c.r, c.g, c.b = r, g, b
+					self:Render()
+				end,
+			},
 			resetPosition = {
 				type = "execute",
 				name = "Reset position",
-				order = 7,
+				order = 11,
 				func = function()
 					self:ResetPosition()
 				end,
@@ -490,7 +630,7 @@ function Transports:GetTabOptions()
 			forget = {
 				type = "execute",
 				name = "Forget this realm",
-				order = 8,
+				order = 12,
 				confirm = true,
 				func = function()
 					self:Forget()

@@ -312,51 +312,58 @@ function T.FormatClock(s)
 	return string.format("%d:%02d", m, sec)
 end
 
-local function appendUnique(lines, seen, line)
-	if not seen[line] then
-		seen[line] = true
-		lines[#lines + 1] = line
-	end
+local function clamp01(v)
+	return math.max(0, math.min(1, v))
 end
 
-function T.DockLines(routes, store, near, now)
-	local lines, seen = {}, {}
+local function newRow(rows, seen, route, leg)
+	local key = route.id .. ":" .. leg
+	if seen[key] then
+		return nil
+	end
+	seen[key] = true
+	local n = #route.stops
+	local row = { key = key, from = route.stops[leg].name, dest = route.stops[leg % n + 1].name }
+	rows[#rows + 1] = row
+	return row
+end
+
+function T.DockRows(routes, store, near, now)
+	local rows, seen = {}, {}
 	for _, entry in ipairs(near) do
 		local route = routes[entry.route]
-		local n = #route.stops
-		local leg = entry.stop
-		local dest = route.stops[leg % n + 1].name
-		local learned = store.routes[route.id]
-		local nextAt = learned and T.NextDepartureAt(route, learned, leg, now)
-		local line
-		if nextAt then
-			line = string.format("To %s: departs %s", dest, T.FormatClock(nextAt - now))
-		else
-			line = string.format("To %s: learning", dest)
+		local row = newRow(rows, seen, route, entry.stop)
+		if row ~= nil then
+			local learned = store.routes[route.id]
+			local nextAt = learned and T.NextDepartureAt(route, learned, entry.stop, now)
+			if nextAt then
+				row.remaining = nextAt - now
+				local rtt = route.rtt or learned.rtt
+				if rtt then
+					row.progress = clamp01(1 - row.remaining / rtt)
+				end
+			end
 		end
-		appendUnique(lines, seen, line)
 	end
-	return lines
+	return rows
 end
 
-function T.AboardLines(routes, store, state, now)
-	local lines, seen = {}, {}
+function T.AboardRows(routes, store, state, now)
+	local rows, seen = {}, {}
 	for _, candidate in ipairs(state.legs or {}) do
 		local route = routes[candidate.route]
-		local n = #route.stops
-		local leg = candidate.leg
-		local dest = route.stops[leg % n + 1].name
-		local learned = store.routes[route.id]
-		local trip = learned and learned.trips[leg]
-		local line
-		if trip then
-			line = string.format("Arriving %s in %s", dest, T.FormatClock(state.departAt + trip - now))
-		else
-			line = string.format("Arriving %s: learning", dest)
+		local row = newRow(rows, seen, route, candidate.leg)
+		if row ~= nil then
+			row.elapsed = now - state.departAt
+			local learned = store.routes[route.id]
+			local trip = learned and learned.trips[candidate.leg]
+			if trip then
+				row.remaining = trip - row.elapsed
+				row.progress = clamp01(row.elapsed / trip)
+			end
 		end
-		appendUnique(lines, seen, line)
 	end
-	return lines
+	return rows
 end
 
 function T.ShouldAlert(remaining, lead, key, alerted)
