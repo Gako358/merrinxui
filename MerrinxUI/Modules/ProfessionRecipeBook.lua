@@ -51,6 +51,7 @@ local waitingItems = false
 local state = {
 	filter = "missing",
 	search = "",
+	sort = "skill",
 	offset = 0,
 	selected = nil,
 	records = {},
@@ -105,8 +106,22 @@ local function searchTextOf(record)
 	return text
 end
 
+local function profitShown()
+	return owner ~= nil
+		and owner:Feature("profitTags")
+		and type(ns.ProfessionEconomy) == "table"
+		and ns.ProfessionEconomy:Available()
+end
+
 local function filtered()
-	return ns.ProfessionBookLogic.Filter(state.records, state.filter, state.search, searchTextOf)
+	local showProfit = profitShown()
+	local function profitOf(record)
+		if showProfit and not record.gather then
+			return ns.ProfessionEconomy:RecordProfit(record)
+		end
+		return nil
+	end
+	return ns.ProfessionBookLogic.Filter(state.records, state.filter, state.search, searchTextOf, state.sort, profitOf)
 end
 
 local function madeItem(record)
@@ -336,10 +351,7 @@ local function renderList()
 		state.offset = maxOffset
 	end
 	local mine = state.skill or 0
-	local showProfit = owner ~= nil
-		and owner:Feature("profitTags")
-		and type(ns.ProfessionEconomy) == "table"
-		and ns.ProfessionEconomy:Available()
+	local showProfit = profitShown()
 	local anyProfit = false
 	for index, row in ipairs(book.rows) do
 		local record = index <= visible and state.shown[state.offset + index] or nil
@@ -395,6 +407,9 @@ local function renderList()
 	end
 	if book.listHead then
 		book.listHead.profit:SetShown(anyProfit)
+		local skillSorted = state.sort ~= "profit"
+		book.listHead.skill.label:SetTextColor(1, skillSorted and 1 or 0.82, skillSorted and 1 or 0)
+		book.listHead.profit.label:SetTextColor(1, skillSorted and 0.82 or 1, skillSorted and 0 or 1)
 	end
 	local info = ns.ProfessionCatalogLogic.ByKey(state.key)
 	book.count:SetText(#state.shown .. " " .. (info and info.noun or "recipes"))
@@ -622,11 +637,41 @@ local function createBook(page)
 		fs:SetText(text)
 		return fs
 	end
+	local function sortHead(text, nextSort, hint)
+		local button = CreateFrame("Button", nil, head)
+		button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		button.label:SetText(text)
+		button.label:SetPoint("RIGHT", button, "RIGHT", 0, 0)
+		button:SetSize(math.max(button.label:GetStringWidth() or 0, 24) + 2, 16)
+		local function showHint(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(hint())
+			GameTooltip:Show()
+		end
+		button:SetScript("OnClick", function(self)
+			state.sort, state.offset = nextSort(), 0
+			renderList()
+			showHint(self)
+		end)
+		button:SetScript("OnEnter", showHint)
+		button:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+		return button
+	end
 	head.name = headText("Name")
 	head.name:SetPoint("LEFT", head, "LEFT", 4 + ROW_HEIGHT - 2 + 5, 0)
-	head.profit = headText("Profit")
+	head.profit = sortHead("Profit", function()
+		return "profit"
+	end, function()
+		return "Sort by profit, most to least"
+	end)
 	head.profit:SetPoint("RIGHT", head, "RIGHT", -36, 0)
-	head.skill = headText("Skill")
+	head.skill = sortHead("Skill", function()
+		return state.sort == "skillDesc" and "skill" or "skillDesc"
+	end, function()
+		return state.sort == "skillDesc" and "Sort by skill, low to high" or "Sort by skill, high to low"
+	end)
 	head.skill:SetPoint("RIGHT", head, "RIGHT", -6, 0)
 	local headLine = head:CreateTexture(nil, "ARTWORK")
 	headLine:SetHeight(1)

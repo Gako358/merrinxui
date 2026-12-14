@@ -35,6 +35,20 @@ describe("ProfessionBookLogic", function()
 			assert.are.same({ "C", "B", "A" }, { result[1].name, result[2].name, result[3].name })
 		end)
 
+		it("sorts by skill high to low (nil last) for skillDesc", function()
+			local result = L.Filter(records, "all", "", nil, "skillDesc")
+			assert.are.same({ "B", "C", "A" }, { result[1].name, result[2].name, result[3].name })
+		end)
+
+		it("sorts by profit most to least (nil last, then skill) for profit", function()
+			records[#records + 1] = { name = "D", requiredSkill = 5, learned = false }
+			local profits = { B = -100, C = 300 }
+			local result = L.Filter(records, "all", "", nil, "profit", function(r)
+				return profits[r.name]
+			end)
+			assert.are.same({ "C", "B", "D", "A" }, { result[1].name, result[2].name, result[3].name, result[4].name })
+		end)
+
 		it("does not error when the search text contains a pattern character", function()
 			assert.has_no.errors(function()
 				L.Filter(records, "all", "(", function(r)

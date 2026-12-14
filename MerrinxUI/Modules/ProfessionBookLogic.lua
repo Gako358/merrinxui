@@ -3,9 +3,25 @@ local addonName, ns = ...
 local L = {}
 ns.ProfessionBookLogic = L
 
+local function bySkill(a, b, descending)
+	local sa, sb = tonumber(a.requiredSkill), tonumber(b.requiredSkill)
+	if (sa == nil) ~= (sb == nil) then
+		return sb == nil
+	end
+	if sa ~= sb then
+		if descending then
+			return sa > sb
+		end
+		return sa < sb
+	end
+	return (a.name or "") < (b.name or "")
+end
+
 -- filter: "known" | "missing" | "all". search is matched with a plain
 -- substring (no pattern characters), against text returned by textOf.
-function L.Filter(records, filter, search, textOf)
+-- sort: "skill" (default) | "skillDesc" | "profit"; unknown skill and
+-- unknown profit (profitOf returning nil) always sort last.
+function L.Filter(records, filter, search, textOf, sort, profitOf)
 	local list = {}
 	local lowerSearch = (search or ""):lower()
 	for _, record in ipairs(records) do
@@ -20,13 +36,27 @@ function L.Filter(records, filter, search, textOf)
 			list[#list + 1] = record
 		end
 	end
-	table.sort(list, function(a, b)
-		local sa, sb = tonumber(a.requiredSkill) or 9999, tonumber(b.requiredSkill) or 9999
-		if sa ~= sb then
-			return sa < sb
+	if sort == "profit" then
+		local profits = {}
+		for _, record in ipairs(list) do
+			profits[record] = profitOf and tonumber(profitOf(record)) or nil
 		end
-		return (a.name or "") < (b.name or "")
-	end)
+		table.sort(list, function(a, b)
+			local pa, pb = profits[a], profits[b]
+			if (pa == nil) ~= (pb == nil) then
+				return pb == nil
+			end
+			if pa ~= pb then
+				return pa > pb
+			end
+			return bySkill(a, b, false)
+		end)
+	else
+		local descending = sort == "skillDesc"
+		table.sort(list, function(a, b)
+			return bySkill(a, b, descending)
+		end)
+	end
 	return list
 end
 
