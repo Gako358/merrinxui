@@ -3,11 +3,13 @@ local addonName, ns = ...
 local Enhance = ns.addon:NewModule("Enhance")
 
 local TABS = {
+	"Blessings",
 	"BuffReminders",
 	"CastBars",
 	"CooldownVoice",
 	"Flights",
 	"GearAdvisor",
+	"InfoBar",
 	"Interface",
 	"IRS",
 	"LayerHop",

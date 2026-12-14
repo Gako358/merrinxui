@@ -1,10 +1,11 @@
 describe("Enhance", function()
 	local ns, addon, Enhance
-	local requested, modules, displayNames
+	local requested, modules, displayNames, hiddenTabs
 
 	before_each(function()
 		requested = {}
 		displayNames = {}
+		hiddenTabs = {}
 		modules = {
 			Performance = true,
 			BuffReminders = true,
@@ -43,7 +44,12 @@ describe("Enhance", function()
 				if modules[name] then
 					return {
 						GetTabOptions = function()
-							return { type = "group", name = displayNames[name] or name, args = {} }
+							return {
+								type = "group",
+								name = displayNames[name] or name,
+								args = {},
+								hidden = hiddenTabs[name],
+							}
 						end,
 					}
 				end
@@ -66,11 +72,13 @@ describe("Enhance", function()
 	it("requests exactly the TABS names", function()
 		Enhance:GetOptions()
 		assert.are.same({
+			"Blessings",
 			"BuffReminders",
 			"CastBars",
 			"CooldownVoice",
 			"Flights",
 			"GearAdvisor",
+			"InfoBar",
 			"Interface",
 			"IRS",
 			"LayerHop",
@@ -142,5 +150,27 @@ describe("Enhance", function()
 		assert.are.equal(17, options.args.Social.order)
 		assert.are.equal(18, options.args.LowRank.order)
 		assert.are.equal(19, options.args.SpellHistory.order)
+	end)
+
+	it("orders Blessings and InfoBar when both are present", function()
+		modules.Blessings = true
+		modules.InfoBar = true
+		local options = Enhance:GetOptions()
+		assert.are.equal(1, options.args.Blessings.order)
+		assert.are.equal(2, options.args.BuffReminders.order)
+		assert.are.equal(6, options.args.GearAdvisor.order)
+		assert.are.equal(7, options.args.InfoBar.order)
+		assert.are.equal(8, options.args.Interface.order)
+		assert.are.equal(9, options.args.IRS.order)
+		assert.are.equal(10, options.args.Library.order)
+		assert.are.equal(25, options.args.XPBar.order)
+	end)
+
+	it("keeps a hidden Blessings tab but still orders it", function()
+		modules.Blessings = true
+		hiddenTabs.Blessings = true
+		local options = Enhance:GetOptions()
+		assert.is_true(options.args.Blessings.hidden)
+		assert.are.equal(1, options.args.Blessings.order)
 	end)
 end)

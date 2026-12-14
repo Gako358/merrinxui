@@ -143,6 +143,10 @@ Modules\GuildLogic.lua
 Modules\Guild.lua
 Modules\GuildGamesLogic.lua
 Modules\GuildGames.lua
+Modules\BlessingsLogic.lua
+Modules\BlessingsSyncLogic.lua
+Modules\BlessingsOptions.lua
+Modules\Blessings.lua
 Modules\Enhance.lua
 Modules\CooldownManagerLogic.lua
 Modules\CooldownManagerProcLogic.lua

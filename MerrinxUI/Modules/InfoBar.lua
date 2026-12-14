@@ -665,7 +665,7 @@ function InfoBar:ApplySecureOverlay()
 	end
 end
 
-function InfoBar:GetOptions()
+function InfoBar:GetTabOptions()
 	local ib = self
 	local function get(key)
 		return function()

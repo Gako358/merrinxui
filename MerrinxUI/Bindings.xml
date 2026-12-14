@@ -13,4 +13,5 @@
 	<Binding name="MERRINXUI_GUILDGAMES" category="ADDONS">
 		LibStub("AceAddon-3.0"):GetAddon("MerrinxUI"):GetModule("GuildGames"):BindingToggle()
 	</Binding>
+	<Binding name="CLICK MerrinxUIBlessingsButton:LeftButton" category="ADDONS"/>
 </Bindings>

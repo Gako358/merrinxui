@@ -317,7 +317,6 @@ read_globals = {
 	"SetItemButtonCount",
 	"GetMaxPlayerLevel",
 	"IsSpellKnown",
-	"_G",
 	"GetItemCount",
 	"UpdateUIPanelPositions",
 	"CharacterAmmoSlot",
@@ -340,6 +339,14 @@ read_globals = {
 	"InspectFrame",
 	"GetServerTime",
 	"IsSwimming",
+	"GetUnitName",
+	"LE_PARTY_CATEGORY_INSTANCE",
+	_G = {
+		other_fields = true,
+		fields = {
+			["BINDING_NAME_CLICK MerrinxUIBlessingsButton:LeftButton"] = { read_only = false },
+		},
+	},
 }
 
 globals = {

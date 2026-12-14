@@ -7,6 +7,7 @@ enabled on its own, and they all share one look and one options window.
 | Module         | What it does                                                         |
 |----------------+----------------------------------------------------------------------|
 | ActionBars     | Action bars with opacity, mouseover, combat hiding and a key toggle  |
+| Blessings      | Paladin key binding that casts the next needed blessing (Greater when known) on you or your group, with per-class assignments, per-player overrides and PallyPower-compatible sync (Enhance QoL tab, paladins only, off by default) |
 | BuffReminders  | Shows your class buffs when they are missing or running low, tracks weapon enchants and supports snooze controls |
 | CastBars       | Player, target and focus cast bars, plus a swing timer               |
 | Chat           | Chat window skin with hide/auto-hide, history, font size controls, clickable URLs, timestamps and a copy-chat window when Chat is enabled |
@@ -18,7 +19,7 @@ enabled on its own, and they all share one look and one options window.
 | GearAdvisor    | Scores items against your equipped gear for each spec of your class using MerrinxUI's own leveling stat weights, in item tooltips and as a marker on bag upgrades (Enhance QoL tab "Gear", off by default) |
 | Guild          | Guild roster and social helpers, including Guild Games tooling and quick interactions |
 | HideBlizzard   | Hides the Blizzard frames that MerrinxUI replaces                    |
-| InfoBar        | Compact status bar with configurable elements for time, location, mail and character info |
+| InfoBar        | Compact status bar with configurable elements for time, location, mail and character info (Enhance QoL tab) |
 | Interface      | Interface convenience toggles and automation helpers for common UI chores (automations off by default) |
 | IRS            | Ironforge Revenue Service: reads Blizzard gold and activity statistics for you and inspected players, keeps a capture history per character, and shows a risk factor and a copyable report (Enhance QoL tab, off by default) |
 | Library        | Library book helper that tracks discovered books and can automate reads (automations off by default) |
@@ -33,7 +34,7 @@ enabled on its own, and they all share one look and one options window.
 | Professions    | Profession levelling guides                                          |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
 | RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
-| Enhance        | Enhance QoL page with tabs sorted alphabetically: BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Enhance        | Enhance QoL page with tabs sorted alphabetically: Blessings (paladins only), BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, InfoBar, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |
