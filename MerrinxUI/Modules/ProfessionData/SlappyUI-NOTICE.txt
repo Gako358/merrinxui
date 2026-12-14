@@ -1,0 +1,28 @@
+SlappyUI by Slappypotter.
+
+Ported and redistributed under GPL-3.0-or-later with the author's permission.
+
+MerrinxUI/Modules/ProfessionData/Training.lua,
+MerrinxUI/Modules/ProfessionData/RecipeSeen.lua,
+MerrinxUI/Modules/ProfessionData/RecipeReputation.lua,
+MerrinxUI/Modules/ProfessionData/RecipeSpec.lua,
+MerrinxUI/Modules/ProfessionData/Gathering.lua, and
+MerrinxUI/Modules/ProfessionData/Disenchant.lua
+are data files ported from SlappyUI.
+
+Code ported into:
+MerrinxUI/Modules/Professions.lua, ProfessionCatalogLogic.lua, ProfessionSeenLogic.lua,
+ProfessionSeen.lua, ProfessionPriceLogic.lua, ProfessionEconomy.lua,
+ProfessionDisenchantLogic.lua, ProfessionDisenchant.lua, ProfessionTrainingLogic.lua,
+ProfessionTraining.lua, ProfessionGatheringLogic.lua, ProfessionGathering.lua,
+ProfessionRecipeDetail.lua, ProfessionRecipeBook.lua, and ProfessionBookLogic.lua
+comes from SlappyUI's Professions, ProfessionCatalog, RecipeBook, RecipeSeen(Data),
+RecipeReputation, RecipeSpecData, Training(Data), Gathering, Prices, CostEngine,
+ProfessionEconomy, Disenchant, DisenchantClick, and TooltipFix.
+
+Trainer positions checked against pfQuest (MIT, github.com/shagu/pfQuest).
+
+LibProfessionDB-1.0 is by Pimptasty, MIT licensed, with its license in
+MerrinxUI/Libs/LibProfessionDB-1.0-LICENSE.txt.
+
+The full license text is provided in LICENSE.txt.

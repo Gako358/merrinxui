@@ -5,10 +5,7 @@ Version: v6.2.16
 
 MerrinxUI module code is written independently from scratch.
 
-MerrinxUI/Modules/QoLData/LibraryBooks.lua,
-MerrinxUI/Modules/QoLData/FlightPaths.lua,
-MerrinxUI/Modules/QoLData/PetTraining.lua, and
-MerrinxUI/Modules/QoLData/Disenchant.lua
+LibraryBooks.lua, FlightPaths.lua, and PetTraining.lua
 contain data ported or derived from OneForAll – Forever.
 
 Pet trainer entries come from QuestieDB Forever (GPL-3).

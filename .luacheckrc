@@ -198,7 +198,6 @@ read_globals = {
 	"IsAltKeyDown",
 	"IsControlKeyDown",
 	"Baganator",
-	"Auctionator",
 	"GetCoinTextureString",
 	"ITEM_QUALITY_COLORS",
 	"AcceptQuest",
@@ -342,6 +341,27 @@ read_globals = {
 	"IsSwimming",
 	"GetUnitName",
 	"LE_PARTY_CATEGORY_INSTANCE",
+	"C_MerchantFrame",
+	"C_Reputation",
+	"C_SuperTrack",
+	"C_TooltipInfo",
+	"C_TradeSkillUI",
+	"GetCurrentKeyBoardFocus",
+	"GetFactionInfoByID",
+	"GetLootSourceInfo",
+	"GetMerchantItemCostInfo",
+	"GetMerchantItemCostItem",
+	"GetMerchantItemID",
+	"GetMerchantItemInfo",
+	"GetMerchantItemLink",
+	"GetMerchantNumItems",
+	"GetNumTrainerServices",
+	"GetProfessionInfo",
+	"GetProfessions",
+	"GetRealZoneText",
+	"GetTrainerServiceInfo",
+	"ScrollUtil",
+	"UiMapPoint",
 	_G = {
 		other_fields = true,
 		fields = {
@@ -361,4 +381,8 @@ globals = {
 
 files["spec"] = {
 	std = "+busted",
+}
+
+files["MerrinxUI/Modules/ProfessionData"] = {
+	max_line_length = false,
 }

@@ -71,6 +71,18 @@
         "type": "github"
       }
     },
+    "libprofessiondb": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-6ky1PSfYoH3gyd+rqApSf4OB2n46OIrNS5UGzjG5dpA=",
+        "type": "file",
+        "url": "https://mediafilez.forgecdn.net/files/10285/405/ProfessionDB-ProfessionDB-v1.10.2.zip"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://mediafilez.forgecdn.net/files/10285/405/ProfessionDB-ProfessionDB-v1.10.2.zip"
+      }
+    },
     "librangecheck": {
       "flake": false,
       "locked": {
@@ -135,6 +147,7 @@
         "ace3": "ace3",
         "flake-parts": "flake-parts",
         "git-hooks": "git-hooks",
+        "libprofessiondb": "libprofessiondb",
         "librangecheck": "librangecheck",
         "libsharedmedia": "libsharedmedia",
         "nixpkgs": "nixpkgs",

@@ -1,201 +1,178 @@
 local addonName, ns = ...
 
-local L = ns.ProfessionLogic
-
-local TEXTURE = "Interface\\Buttons\\WHITE8X8"
-local Theme = ns.Theme
-local ACCENT = Theme.color.accent
-local DIM = Theme.color.textDim
-local TEXT = Theme.color.text
+local CatalogLogic = ns.ProfessionCatalogLogic
 
 local Professions = ns.addon:NewModule("Professions", "AceEvent-3.0")
-
-local WIDTH = 300
-local HEADER_HEIGHT = 22
-local BODY_LINES = 14
 
 local defaults = {
 	profile = {
 		enabled = false,
-		fontSize = 12,
-		font = "*",
-		bgOpacity = 75,
-		headerOpacity = 100,
-		position = { point = "CENTER", x = -400, y = 0 },
+		recipeBook = true,
+		training = true,
+		prices = true,
+		profitTags = true,
+		disenchantClick = true,
+		disenchantModifier = "SHIFT",
+		disenchantTooltip = true,
 	},
-	char = {
-		selected = nil,
+	char = { snapshots = {} },
+	global = {
+		recipeSeen = {},
+		recipeCosts = {},
+		trainingSeen = {},
+		gatherSeen = {},
+		vendorBuy = {},
 	},
 }
 
-local function skillInfo(id)
-	if type(C_SkillInfo) ~= "table" or type(C_SkillInfo.GetSkillLineInfoByID) ~= "function" then
-		return nil
-	end
+-- Enable/Disable order matters: Book depends on Detail/Training/Gathering/Economy
+-- already being usable, so it is enabled last and disabled first.
+local COMPONENTS = {
+	"ProfessionSeen",
+	"ProfessionTraining",
+	"ProfessionGathering",
+	"ProfessionDisenchant",
+	"ProfessionEconomy",
+	"ProfessionRecipeDetail",
+	"ProfessionRecipeBook",
+}
 
-	local info = C_SkillInfo.GetSkillLineInfoByID(id)
-	if type(info) ~= "table" then
-		return nil
-	end
-
-	if issecretvalue(info.rank) or issecretvalue(info.maxRank) then
-		return { secret = true }
-	end
-
-	if not info.maxRank or info.maxRank == 0 then
-		return nil
-	end
-
-	return { rank = info.rank, maxRank = info.maxRank }
-end
-
-local function inOrder(id)
-	for _, v in ipairs(L.ORDER) do
-		if v == id then
+local function professionFrameVisible()
+	for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
+		local frame = _G[name]
+		if type(frame) == "table" and frame.IsShown and frame:IsShown() then
 			return true
 		end
 	end
 	return false
 end
 
+local function isDataChanging(api)
+	if type(api.IsDataSourceChanging) == "function" then
+		local ok, changing = pcall(api.IsDataSourceChanging)
+		if ok and changing then
+			return true
+		end
+	end
+	if type(api.IsTradeSkillReady) == "function" then
+		local ok, ready = pcall(api.IsTradeSkillReady)
+		if ok and ready == false then
+			return true
+		end
+	end
+	return false
+end
+
+local function captureReagents(api, recipeID)
+	if type(api.GetRecipeSchematic) ~= "function" then
+		return nil
+	end
+	local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
+	if not ok or type(schematic) ~= "table" or type(schematic.reagentSlotSchematics) ~= "table" then
+		return nil
+	end
+
+	local reagents = {}
+	for _, slot in ipairs(schematic.reagentSlotSchematics) do
+		local quantity = tonumber(slot.quantityRequired)
+		if quantity and quantity > 0 then
+			local choice = type(slot.reagents) == "table" and slot.reagents[1] or nil
+			local itemID = choice and tonumber(choice.itemID)
+			if itemID then
+				reagents[#reagents + 1] = {
+					itemID = itemID,
+					amount = quantity,
+					alternatives = (type(slot.reagents) == "table" and #slot.reagents > 1) or nil,
+				}
+			end
+		end
+		if #reagents >= 12 then
+			break
+		end
+	end
+	return #reagents > 0 and reagents or nil
+end
+
+local function captureOutput(api, recipeID)
+	if type(api.GetRecipeSchematic) ~= "function" then
+		return nil
+	end
+	local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
+	if not ok or type(schematic) ~= "table" then
+		return nil
+	end
+
+	local itemID = tonumber(schematic.outputItemID)
+	if not itemID or itemID <= 0 then
+		return nil
+	end
+
+	local minimum = tonumber(schematic.quantityMin)
+	minimum = (minimum and minimum > 0) and minimum or 1
+	local maximum = tonumber(schematic.quantityMax)
+	maximum = (maximum and maximum >= minimum) and maximum or minimum
+	return { itemID = itemID, min = minimum, max = maximum }
+end
+
+local function liveLearned(id)
+	if type(C_TradeSkillUI) ~= "table" or type(C_TradeSkillUI.GetRecipeInfo) ~= "function" then
+		return nil
+	end
+	local ok, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
+	if not ok or type(info) ~= "table" then
+		return nil
+	end
+	return info.learned == true
+end
+
+local function liveSkillLevel()
+	if type(C_TradeSkillUI) ~= "table" or type(C_TradeSkillUI.GetBaseProfessionInfo) ~= "function" then
+		return nil
+	end
+	local ok, info = pcall(C_TradeSkillUI.GetBaseProfessionInfo)
+	if not ok or type(info) ~= "table" then
+		return nil
+	end
+	return tonumber(info.skillLevel)
+end
+
 function Professions:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("Professions", defaults)
 	self:SetEnabledState(self.db.profile.enabled)
-
-	local frame = CreateFrame("Frame", "MerrinxUIProfessions", UIParent)
-	frame:Hide()
-	self.frame = frame
-
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetTexture(TEXTURE)
-	bg:SetVertexColor(0, 0, 0, 1)
-	self.bg = bg
-
-	local header = CreateFrame("Frame", nil, frame)
-	header:SetHeight(HEADER_HEIGHT)
-	header:SetPoint("TOPLEFT", frame, "TOPLEFT")
-	header:SetPoint("TOPRIGHT", frame, "TOPRIGHT")
-
-	local headerBg = header:CreateTexture(nil, "BACKGROUND")
-	headerBg:SetAllPoints()
-	headerBg:SetTexture(TEXTURE)
-	headerBg:SetVertexColor(27 / 255, 27 / 255, 27 / 255, 1)
-	self.headerBg = headerBg
-
-	local title = header:CreateFontString(nil, "OVERLAY")
-	title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3], ACCENT[4])
-	self.title = title
-
-	local menuButton = CreateFrame("Button", nil, header)
-	menuButton:SetSize(HEADER_HEIGHT, HEADER_HEIGHT)
-	menuButton:SetPoint("RIGHT", header, "RIGHT", -2, 0)
-	local menuText = menuButton:CreateFontString(nil, "OVERLAY")
-	menuText:SetAllPoints()
-	menuText:SetJustifyH("CENTER")
-	menuText:SetTextColor(1, 1, 1, 1)
-	menuButton.text = menuText
-	menuButton:SetScript("OnEnter", function()
-		menuText:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3], ACCENT[4])
-	end)
-	menuButton:SetScript("OnLeave", function()
-		menuText:SetTextColor(1, 1, 1, 1)
-	end)
-	menuButton:SetScript("OnClick", function()
-		self:OpenMenu(menuButton)
-	end)
-	self.menuButton = menuButton
-
-	title:SetPoint("LEFT", header, "LEFT", 4, 0)
-	title:SetPoint("RIGHT", menuButton, "LEFT", -2, 0)
-	title:SetJustifyH("LEFT")
-	title:SetWordWrap(false)
-
-	self.lines = {}
-	for i = 1, BODY_LINES do
-		local line = CreateFrame("Frame", nil, frame)
-		line:EnableMouse(true)
-
-		local fs = line:CreateFontString(nil, "OVERLAY")
-		fs:SetPoint("LEFT", line, "LEFT", 0, 0)
-		fs:SetPoint("RIGHT", line, "RIGHT", 0, 0)
-		fs:SetJustifyH("LEFT")
-		fs:SetWordWrap(false)
-		line.fs = fs
-
-		line:SetScript("OnEnter", function()
-			local step = line.step
-			if not step then
-				return
-			end
-			local stepLines = L.Lines(step)
-			if #stepLines == 0 then
-				return
-			end
-			GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-			GameTooltip:SetText(L.FormatStep(step))
-			for _, text in ipairs(stepLines) do
-				GameTooltip:AddLine(text, 1, 1, 1, true)
-			end
-			GameTooltip:Show()
-		end)
-		line:SetScript("OnLeave", function()
-			GameTooltip:Hide()
-		end)
-
-		self.lines[i] = line
-	end
-
-	local footer = frame:CreateFontString(nil, "OVERLAY")
-	footer:SetJustifyH("LEFT")
-	footer:SetWordWrap(false)
-	footer:SetTextColor(DIM[1], DIM[2], DIM[3], DIM[4])
-	self.footer = footer
-
-	ns.Mover:Register(frame, "Profession Guide", function()
-		return self.db.profile.position
-	end)
-	ns.Mover:EnableDrag(frame, header)
 end
 
 function Professions:OnEnable()
-	self:RegisterEvent("SKILL_LINES_CHANGED", "Redraw")
-	self:RegisterEvent("PLAYER_LEVEL_UP", "OnLevelUp")
-	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
+	self:RegisterEvent("TRADE_SKILL_SHOW", "OnTradeSkillShow")
+	self:RegisterEvent("TRADE_SKILL_LIST_UPDATE", "OnTradeSkillListUpdate")
+	self:RegisterEvent("TRADE_SKILL_CLOSE", "OnTradeSkillClose")
+	self:RegisterEvent("SKILL_LINES_CHANGED", "OnSkillLinesChanged")
 
-	self.level = UnitLevel("player")
-
-	self:Layout()
-	ns.Mover:Apply(self.frame)
-	self.frame:Show()
-	self:Redraw()
+	for _, name in ipairs(COMPONENTS) do
+		local component = ns[name]
+		if component then
+			component:Enable(self)
+		end
+	end
 end
 
 function Professions:OnDisable()
-	self.frame:Hide()
-end
-
-function Professions:OnLevelUp(_, level)
-	if type(level) == "number" then
-		self.level = level
-	end
-	self:Redraw()
-end
-
-function Professions:OnMediaChanged(_, mediatype, key)
-	local profile = self.db.profile
-	if mediatype == "font" and (key == nil or key == ns.Media:Resolve("font", profile.font)) then
-		self:Layout()
-		self:Redraw()
+	for i = #COMPONENTS, 1, -1 do
+		local component = ns[COMPONENTS[i]]
+		if component then
+			component:Disable()
+		end
 	end
 end
 
 function Professions:Refresh()
 	if self.db.profile.enabled then
 		if self:IsEnabled() then
-			self:Layout()
-			ns.Mover:Apply(self.frame)
-			self:Redraw()
+			for _, name in ipairs(COMPONENTS) do
+				local component = ns[name]
+				if component then
+					component:Update()
+				end
+			end
 		else
 			self:Enable()
 		end
@@ -204,267 +181,456 @@ function Professions:Refresh()
 	end
 end
 
-function Professions:Layout()
-	local profile = self.db.profile
-	local frame = self.frame
-
-	local lineHeight = profile.fontSize + 4
-	local footerSize = math.max(8, profile.fontSize - 2)
-	local footerHeight = footerSize + 6
-
-	frame:SetSize(WIDTH, HEADER_HEIGHT + lineHeight * BODY_LINES + footerHeight)
-
-	self.bg:SetAlpha(profile.bgOpacity / 100)
-	self.headerBg:SetAlpha(profile.headerOpacity / 100)
-
-	ns.Media:SetFont(self.title, profile.font, 11, "")
-	ns.Media:SetFont(self.menuButton.text, profile.font, 11, "")
-	self.menuButton.text:SetText("P")
-
-	for i, line in ipairs(self.lines) do
-		ns.Media:SetFont(line.fs, profile.font, profile.fontSize, "")
-		line:SetSize(WIDTH - 12, lineHeight)
-		line:ClearAllPoints()
-		line:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -(HEADER_HEIGHT + (i - 1) * lineHeight))
-	end
-
-	ns.Media:SetFont(self.footer, profile.font, footerSize, "")
-	self.footer:ClearAllPoints()
-	self.footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 6, 4)
-	self.footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 4)
+function Professions:OnTradeSkillShow()
+	self:ScheduleScan(0.7)
 end
 
-function Professions:Selected()
-	local selected = self.db.char.selected
-	if selected and inOrder(selected) and ns.ProfessionData[selected] then
-		return selected
-	end
-
-	for _, id in ipairs(L.ORDER) do
-		local info = skillInfo(id)
-		if info and not info.secret and info.maxRank and info.maxRank > 0 then
-			return id
-		end
-	end
-
-	return 171
+function Professions:OnTradeSkillListUpdate()
+	self:ScheduleScan(0.35)
 end
 
-function Professions:Select(id)
-	self.db.char.selected = id
-	self.selectedId = id
-	ns.Debug:Log("Professions", "select", id)
-	self:Redraw()
+function Professions:OnTradeSkillClose()
+	-- Cancels any scan already scheduled for the window that just closed.
+	self.scanToken = (self.scanToken or 0) + 1
 end
 
-function Professions:OpenMenu(button)
-	MenuUtil.CreateContextMenu(button, function(_, root)
-		for _, id in ipairs(L.ORDER) do
-			local data = ns.ProfessionData[id]
-			local name = (data and data.name) or tostring(id)
-			local info = skillInfo(id)
+function Professions:OnSkillLinesChanged()
+	self.knownSkillsCache = nil
+end
 
-			local label = name
-			if info then
-				if info.secret then
-					label = label .. " ?/?"
-				else
-					label = label .. " " .. info.rank .. "/" .. info.maxRank
-				end
-			end
-
-			root:CreateRadio(label, function()
-				return self.selectedId == id
-			end, function()
-				self:Select(id)
-			end)
+function Professions:ScheduleScan(delay)
+	self.scanToken = (self.scanToken or 0) + 1
+	local token = self.scanToken
+	C_Timer.After(delay, function()
+		if token == self.scanToken then
+			self:Scan()
 		end
 	end)
 end
 
-function Professions:Redraw()
-	local id = self:Selected()
-	self.selectedId = id
-
-	local data = ns.ProfessionData[id]
-	self.title:SetText((data and data.name) or tostring(id))
-
-	local texts, colors, steps = {}, {}, {}
-	local function put(i, text, color, step)
-		texts[i] = text
-		colors[i] = color
-		steps[i] = step
+function Professions:Scan()
+	if not professionFrameVisible() then
+		return
 	end
 
-	if type(C_SkillInfo) ~= "table" or type(C_SkillInfo.GetSkillLineInfoByID) ~= "function" then
-		put(1, "Skill API unavailable")
-	else
-		local info = skillInfo(id)
+	local api = C_TradeSkillUI
+	if type(api) ~= "table" or type(api.GetAllRecipeIDs) ~= "function" or type(api.GetRecipeInfo) ~= "function" then
+		return
+	end
+	if
+		(type(api.IsTradeSkillLinked) == "function" and api.IsTradeSkillLinked())
+		or (type(api.IsTradeSkillGuild) == "function" and api.IsTradeSkillGuild())
+		or (type(api.IsNPCCrafting) == "function" and api.IsNPCCrafting())
+	then
+		return
+	end
+	if isDataChanging(api) then
+		return
+	end
 
-		if info and info.secret then
-			put(1, "?/?")
-		else
-			local rank = (info and info.rank) or 0
-			local maxRank = (info and info.maxRank) or 0
-			local tiers = data and L.Tiers(data) or nil
-			local tierIdx = tiers and L.TierIndex(tiers, maxRank) or 0
-			local tierName = tierIdx > 0 and tiers[tierIdx].name or nil
+	local key = self:OpenKey()
+	if not key then
+		return
+	end
 
-			if tierName then
-				put(1, rank .. "/" .. maxRank .. " " .. tierName)
-			else
-				put(1, "Not learned")
+	local baseOk, baseInfo = pcall(api.GetBaseProfessionInfo)
+	local baseID = baseOk and type(baseInfo) == "table" and tonumber(baseInfo.professionID) or nil
+
+	local idsOk, ids = pcall(api.GetAllRecipeIDs)
+	if not idsOk or type(ids) ~= "table" or #ids == 0 then
+		-- The previous snapshot (if any) is kept; never overwrite it with an empty scan.
+		return
+	end
+
+	local records = {}
+	for _, id in ipairs(ids) do
+		local belongs = true
+		if baseID and type(api.GetTradeSkillLineForRecipe) == "function" then
+			local lineOk, _, _, parentID = pcall(api.GetTradeSkillLineForRecipe, id)
+			if lineOk and parentID and tonumber(parentID) ~= baseID then
+				belongs = false
 			end
+		end
+		if belongs then
+			local infoOk, recipe = pcall(api.GetRecipeInfo, id)
+			if infoOk and type(recipe) == "table" and type(recipe.name) == "string" then
+				local learned = recipe.learned == true
+				records[#records + 1] = {
+					id = id,
+					name = recipe.name,
+					learned = learned,
+					icon = recipe.icon,
+					reagents = learned and captureReagents(api, id) or nil,
+					output = captureOutput(api, id),
+				}
+			end
+		end
+	end
 
-			if tiers then
-				local training = L.NextTraining(tiers, rank, maxRank, self.level or 0)
-				put(2, L.TrainingText(training), DIM)
+	if #records == 0 then
+		return
+	end
 
-				local stepIdx = data.steps and L.CurrentStep(data.steps, rank)
-				local n = 2
-				if not stepIdx then
-					n = n + 1
-					if data.routeEnd >= 300 then
-						put(n, "Max skill reached")
-					else
-						put(n, "Guide ends at " .. data.routeEnd)
-					end
-				else
-					for i = stepIdx, #data.steps do
-						if n >= BODY_LINES then
-							break
-						end
-						n = n + 1
-						local step = data.steps[i]
-						if i == stepIdx then
-							put(n, L.FormatStep(step), ACCENT)
-							for _, text in ipairs(L.Lines(step)) do
-								if n >= BODY_LINES then
-									break
-								end
-								n = n + 1
-								put(n, text, DIM)
-							end
-						else
-							put(n, L.FormatStep(step), DIM, step)
-						end
+	local previous = self:Snapshot(key)
+	local snapshot, changed = CatalogLogic.BuildSnapshot(
+		key,
+		records,
+		baseOk and baseInfo or {},
+		previous,
+		(type(time) == "function" and time()) or 0
+	)
+	if changed then
+		self.db.char.snapshots[key] = snapshot
+		if ns.ProfessionEconomy then
+			ns.ProfessionEconomy:Invalidate()
+		end
+		if ns.ProfessionRecipeBook then
+			ns.ProfessionRecipeBook:Update()
+		end
+	end
+end
+
+function Professions:Feature(name)
+	return self:IsEnabled() and self.db.profile[name] == true
+end
+
+function Professions:Library()
+	if self.libraryCache then
+		return self.libraryCache
+	end
+
+	local stub = _G.LibStub
+	if type(stub) ~= "function" and type(stub) ~= "table" then
+		return nil
+	end
+	local stubOk, lib = pcall(stub, "LibProfessionDB-1.0", true)
+	if not stubOk or type(lib) ~= "table" or type(lib.IsReady) ~= "function" then
+		return nil
+	end
+	local readyOk, ready = pcall(lib.IsReady, lib)
+	if not readyOk or ready ~= true then
+		return nil
+	end
+	if type(lib.GetGameVersion) == "function" then
+		local versionOk, version = pcall(lib.GetGameVersion, lib)
+		if not versionOk or version ~= "Forever" then
+			return nil
+		end
+	end
+
+	self.libraryCache = lib
+	return lib
+end
+
+function Professions:Catalog(key)
+	self.catalogCache = self.catalogCache or {}
+	local lib = self:Library()
+	local cached = self.catalogCache[key]
+	if cached and cached.lib == lib then
+		return cached.records
+	end
+
+	local def = CatalogLogic.ByKey(key)
+	local records = (lib and def) and CatalogLogic.FromLibrary(lib, def.skillLine) or nil
+	self.catalogCache[key] = { lib = lib, records = records }
+	return records
+end
+
+function Professions:PriceOf(itemID)
+	local priceLogic = ns.ProfessionPriceLogic
+	if type(priceLogic) ~= "table" or type(priceLogic.MarketPriceFn) ~= "function" then
+		return nil
+	end
+	local fn = priceLogic.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI)
+	if type(fn) ~= "function" then
+		return nil
+	end
+	local ok, price = pcall(fn, itemID)
+	if not ok or issecretvalue(price) or type(price) ~= "number" or price <= 0 then
+		return nil
+	end
+	return price
+end
+
+function Professions:HasPrices()
+	local priceLogic = ns.ProfessionPriceLogic
+	if type(priceLogic) ~= "table" or type(priceLogic.MarketPriceFn) ~= "function" then
+		return false
+	end
+	return priceLogic.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI) ~= nil
+end
+
+function Professions:KnownSkills()
+	if self.knownSkillsCache then
+		return self.knownSkillsCache
+	end
+
+	local result = {}
+	if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
+		self.knownSkillsCache = result
+		return result
+	end
+
+	local ok, p1, p2, arch, fish, cook, firstaid = pcall(GetProfessions)
+	if not ok then
+		self.knownSkillsCache = result
+		return result
+	end
+
+	-- Explicit sentinels avoid ipairs stopping early on a nil slot.
+	local slots = { p1 or false, p2 or false, arch or false, fish or false, cook or false, firstaid or false }
+	for _, slot in ipairs(slots) do
+		if slot then
+			local infoOk, name, icon, skill, maxSkill, _, _, skillLine = pcall(GetProfessionInfo, slot)
+			if infoOk then
+				if
+					not issecretvalue(name)
+					and not issecretvalue(skill)
+					and not issecretvalue(maxSkill)
+					and not issecretvalue(skillLine)
+				then
+					local key = CatalogLogic.KeyForSkillLine(tonumber(skillLine)) or CatalogLogic.KeyForName(name)
+					if key then
+						result[key] = {
+							skill = tonumber(skill),
+							maxSkill = tonumber(maxSkill),
+							skillLine = tonumber(skillLine),
+							name = name,
+							icon = icon,
+						}
 					end
 				end
 			end
 		end
 	end
 
-	for i = 1, BODY_LINES do
-		local line = self.lines[i]
-		line.fs:SetText(texts[i] or "")
-		local c = colors[i] or TEXT
-		line.fs:SetTextColor(c[1], c[2], c[3], c[4])
-		line.step = steps[i]
+	self.knownSkillsCache = result
+	return result
+end
+
+function Professions:OpenKey()
+	local api = C_TradeSkillUI
+	if type(api) ~= "table" or type(api.GetBaseProfessionInfo) ~= "function" then
+		return nil
+	end
+	if
+		(type(api.IsTradeSkillLinked) == "function" and api.IsTradeSkillLinked())
+		or (type(api.IsTradeSkillGuild) == "function" and api.IsTradeSkillGuild())
+		or (type(api.IsNPCCrafting) == "function" and api.IsNPCCrafting())
+	then
+		return nil
 	end
 
-	self.footer:SetText((data and data.source) and "Route: wow-professions.com" or "Route: MerrinxUI")
+	local ok, info = pcall(api.GetBaseProfessionInfo)
+	if not ok or type(info) ~= "table" then
+		return nil
+	end
+
+	return CatalogLogic.KeyForSkillLine(tonumber(info.professionID)) or CatalogLogic.KeyForName(info.professionName)
+end
+
+function Professions:Snapshot(key)
+	return self.db.char.snapshots[key]
+end
+
+function Professions:Snapshots()
+	return self.db.char.snapshots
+end
+
+function Professions:RecipeView(key)
+	local def = CatalogLogic.ByKey(key)
+	if not def or def.kind ~= "craft" then
+		return nil
+	end
+
+	local snapshot = self:Snapshot(key)
+	local lib = self:Library()
+	if not lib and not snapshot then
+		return nil
+	end
+
+	local isOpen = self:OpenKey() == key
+	local merged = CatalogLogic.Merge(snapshot and snapshot.recipes, self:Catalog(key), isOpen and liveLearned or nil)
+
+	local known = self:KnownSkills()[key]
+	local skill = known and known.skill
+	if skill == nil and isOpen then
+		skill = liveSkillLevel()
+	end
+	if skill == nil and snapshot then
+		skill = snapshot.skill
+	end
+
+	return {
+		recipes = merged.recipes,
+		learned = merged.learned,
+		missing = merged.missing,
+		skill = skill,
+		hasProfession = known ~= nil,
+	}
+end
+
+function Professions:ItemName(itemID)
+	local name
+
+	if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
+		local ok, result = pcall(C_Item.GetItemNameByID, itemID)
+		if ok and not issecretvalue(result) and type(result) == "string" and result ~= "" then
+			name = result
+		end
+	end
+
+	if not name and type(C_Item) == "table" and type(C_Item.GetItemInfo) == "function" then
+		local ok, result = pcall(C_Item.GetItemInfo, itemID)
+		if ok and not issecretvalue(result) and type(result) == "string" and result ~= "" then
+			name = result
+		end
+	end
+
+	if
+		not name
+		and type(ns.ProfessionDisenchant) == "table"
+		and type(ns.ProfessionDisenchant.MaterialName) == "function"
+	then
+		local ok, result = pcall(ns.ProfessionDisenchant.MaterialName, ns.ProfessionDisenchant, itemID)
+		if ok and type(result) == "string" and result ~= "" then
+			name = result
+		end
+	end
+
+	if name then
+		return name, true
+	end
+
+	if type(C_Item) == "table" and type(C_Item.RequestLoadItemDataByID) == "function" then
+		pcall(C_Item.RequestLoadItemDataByID, itemID)
+	end
+	return "item " .. tostring(itemID), false
+end
+
+function Professions:Money(copper)
+	if copper == nil then
+		return "--"
+	end
+	if copper < 0 then
+		return "-" .. GetCoinTextureString(-copper)
+	end
+	return GetCoinTextureString(math.floor(copper + 0.5))
 end
 
 function Professions:GetTabOptions()
+	local module = self
+	local function get(key)
+		return function()
+			return module.db.profile[key]
+		end
+	end
+	local function set(key)
+		return function(_, value)
+			module.db.profile[key] = value
+			module:Refresh()
+		end
+	end
+	local function disabledWhenOff()
+		return function()
+			return not module.db.profile.enabled
+		end
+	end
+
 	return {
 		type = "group",
 		name = "Professions",
 		args = {
-			enabled = {
+			enabled = { type = "toggle", name = "Enabled", order = 1, get = get("enabled"), set = set("enabled") },
+			recipeBookHeader = { type = "header", name = "Recipe Book", order = 10 },
+			recipeBook = {
 				type = "toggle",
-				name = "Enabled",
-				order = 1,
-				get = function()
-					return self.db.profile.enabled
-				end,
-				set = function(_, value)
-					self.db.profile.enabled = value
-					self:Refresh()
-				end,
+				name = "Recipe Book",
+				order = 11,
+				get = get("recipeBook"),
+				set = set("recipeBook"),
+				disabled = disabledWhenOff(),
 			},
-			fontSize = {
-				type = "range",
-				name = "Font size",
-				order = 2,
-				min = 8,
-				max = 20,
-				step = 1,
-				get = function()
-					return self.db.profile.fontSize
-				end,
-				set = function(_, value)
-					self.db.profile.fontSize = value
-					self:Refresh()
-				end,
+			training = {
+				type = "toggle",
+				name = "Where to train",
+				order = 12,
+				get = get("training"),
+				set = set("training"),
+				disabled = disabledWhenOff(),
 			},
-			font = {
+			pricesHeader = { type = "header", name = "Prices", order = 20 },
+			prices = {
+				type = "toggle",
+				name = "Prices",
+				order = 21,
+				desc = "Needs the MerrinxUI Auctioneer.",
+				get = get("prices"),
+				set = set("prices"),
+				disabled = disabledWhenOff(),
+			},
+			profitTags = {
+				type = "toggle",
+				name = "Profit tags",
+				order = 22,
+				get = get("profitTags"),
+				set = set("profitTags"),
+				disabled = disabledWhenOff(),
+			},
+			disenchantHeader = { type = "header", name = "Disenchant", order = 30 },
+			disenchantClick = {
+				type = "toggle",
+				name = "Modifier-click to disenchant",
+				order = 31,
+				get = get("disenchantClick"),
+				set = set("disenchantClick"),
+				disabled = disabledWhenOff(),
+			},
+			disenchantModifier = {
 				type = "select",
-				name = "Font",
-				order = 3,
-				dialogControl = "LSM30_Font",
-				values = function()
-					return ns.Media:Values("font", self.db.profile.font)
-				end,
-				get = function()
-					return self.db.profile.font
-				end,
-				set = function(_, value)
-					self.db.profile.font = value
-					self:Refresh()
-				end,
+				name = "Modifier key",
+				order = 32,
+				values = { SHIFT = "Shift", CTRL = "Ctrl", ALT = "Alt" },
+				get = get("disenchantModifier"),
+				set = set("disenchantModifier"),
+				disabled = disabledWhenOff(),
 			},
-			bgOpacity = {
-				type = "range",
-				name = "Background opacity",
-				order = 4,
-				min = 0,
-				max = 100,
-				step = 5,
-				get = function()
-					return self.db.profile.bgOpacity
-				end,
-				set = function(_, value)
-					self.db.profile.bgOpacity = value
-					self:Refresh()
-				end,
-			},
-			headerOpacity = {
-				type = "range",
-				name = "Header opacity",
-				order = 5,
-				min = 0,
-				max = 100,
-				step = 5,
-				get = function()
-					return self.db.profile.headerOpacity
-				end,
-				set = function(_, value)
-					self.db.profile.headerOpacity = value
-					self:Refresh()
-				end,
+			disenchantTooltip = {
+				type = "toggle",
+				name = "Disenchant results tooltip",
+				order = 33,
+				get = get("disenchantTooltip"),
+				set = set("disenchantTooltip"),
+				disabled = disabledWhenOff(),
 			},
 		},
 	}
 end
 
 function Professions:GetDebugChecks()
+	local module = self
 	return {
 		{
 			name = "apis",
 			run = function()
+				local api = type(C_TradeSkillUI) == "table" and C_TradeSkillUI or {}
+				local eventUtil = type(EventUtil) == "table" and EventUtil or {}
+				local checks = {
+					["C_TradeSkillUI.GetAllRecipeIDs"] = api.GetAllRecipeIDs,
+					["C_TradeSkillUI.GetRecipeInfo"] = api.GetRecipeInfo,
+					["C_TradeSkillUI.GetRecipeSchematic"] = api.GetRecipeSchematic,
+					["C_TradeSkillUI.GetBaseProfessionInfo"] = api.GetBaseProfessionInfo,
+					GetProfessions = GetProfessions,
+					GetProfessionInfo = GetProfessionInfo,
+					["EventUtil.ContinueOnAddOnLoaded"] = eventUtil.ContinueOnAddOnLoaded,
+				}
 				local missing = {}
-				local function checkFn(name, fn)
+				for name, fn in pairs(checks) do
 					if type(fn) ~= "function" then
 						table.insert(missing, name)
 					end
 				end
-
-				local csi = type(C_SkillInfo) == "table" and C_SkillInfo or {}
-				local menuUtil = type(MenuUtil) == "table" and MenuUtil or {}
-				checkFn("C_SkillInfo.GetSkillLineInfoByID", csi.GetSkillLineInfoByID)
-				checkFn("MenuUtil.CreateContextMenu", menuUtil.CreateContextMenu)
-				checkFn("UnitLevel", UnitLevel)
-
+				table.sort(missing)
 				if #missing > 0 then
 					return "FAIL", unpack(missing, 1, #missing)
 				end
@@ -472,98 +638,72 @@ function Professions:GetDebugChecks()
 			end,
 		},
 		{
-			name = "data",
+			name = "library",
 			run = function()
-				local count = 0
-				local firstError
-				for _, data in pairs(ns.ProfessionData or {}) do
-					local ok, err = L.Validate(data)
+				local lib = module:Library()
+				if not lib then
+					return "FAIL"
+				end
+				local _, minor = LibStub("LibProfessionDB-1.0", true)
+				local count
+				if type(lib.Count) == "function" then
+					local ok, result = pcall(lib.Count, lib)
 					if ok then
-						count = count + 1
-					elseif not firstError then
-						firstError = err
+						count = result
 					end
 				end
-
-				if count == 12 then
-					return "PASS", count
+				return "PASS", minor, count
+			end,
+		},
+		{
+			name = "components",
+			run = function()
+				local missing = {}
+				for _, name in ipairs(COMPONENTS) do
+					local component = ns[name]
+					if
+						type(component) ~= "table"
+						or type(component.Enable) ~= "function"
+						or type(component.Disable) ~= "function"
+						or type(component.Update) ~= "function"
+					then
+						table.insert(missing, name)
+					end
 				end
-				return "FAIL", firstError or ("count " .. count)
+				if #missing > 0 then
+					return "FAIL", unpack(missing, 1, #missing)
+				end
+				return "PASS"
 			end,
 		},
 		{
 			name = "skills",
 			run = function()
 				local parts = {}
-				for _, id in ipairs(L.ORDER) do
-					local profData = ns.ProfessionData[id]
-					local name = (profData and profData.name) or tostring(id)
-					local info = skillInfo(id)
-					if info then
-						if info.secret then
-							table.insert(parts, "secret")
-						else
-							table.insert(parts, name .. " " .. info.rank .. "/" .. info.maxRank)
-						end
-					end
+				for key, info in pairs(module:KnownSkills()) do
+					table.insert(parts, key .. " " .. tostring(info.skill) .. "/" .. tostring(info.maxSkill))
 				end
+				table.sort(parts)
 				return "INFO", table.concat(parts, ", ")
 			end,
 		},
 		{
-			name = "guide",
+			name = "snapshots",
 			run = function(ctx)
 				if ctx.enabled == false then
 					return "SKIP", "module disabled"
 				end
-
-				local id = self.selectedId or self:Selected()
-				local profData = ns.ProfessionData[id]
-				local info = skillInfo(id)
-
-				local stepIdx, trainingText
-				if profData and not (info and info.secret) then
-					local rank = (info and info.rank) or 0
-					local maxRank = (info and info.maxRank) or 0
-					local tiers = L.Tiers(profData)
-					stepIdx = profData.steps and L.CurrentStep(profData.steps, rank)
-					trainingText = L.TrainingText(L.NextTraining(tiers, rank, maxRank, self.level or 0))
+				local count = 0
+				for _ in pairs(module:Snapshots()) do
+					count = count + 1
 				end
-
-				return "INFO", id, stepIdx, trainingText
+				return "INFO", count
 			end,
 		},
 		{
-			name = "window",
-			run = function(ctx)
-				if ctx.enabled == false then
-					return "SKIP", "module disabled"
-				end
-
-				local fs = self.lines[1] and self.lines[1].fs
-				local text = fs and fs:GetText()
-				local ok = self.frame:IsShown() and type(text) == "string" and text ~= ""
-				return ok and "PASS" or "FAIL", text
-			end,
-		},
-		{
-			name = "background",
-			run = function(ctx)
-				if ctx.enabled == false then
-					return "SKIP", "module disabled"
-				end
-
-				local profile = self.db.profile
-				local bgAlpha = self.bg:GetAlpha()
-				local headerAlpha = self.headerBg:GetAlpha()
-
-				if issecretvalue(bgAlpha) or issecretvalue(headerAlpha) then
-					return "INFO", "secret"
-				end
-
-				local ok = math.abs(bgAlpha - profile.bgOpacity / 100) <= 0.01
-					and math.abs(headerAlpha - profile.headerOpacity / 100) <= 0.01
-				return ok and "PASS" or "FAIL", bgAlpha, headerAlpha
+			name = "prices",
+			run = function()
+				return "INFO", module:HasPrices()
 			end,
 		},
 	}

@@ -29,6 +29,11 @@
       url = "file+https://repos.curseforge.com/wow/libsharedmedia-3-0/!svn/bc/182/trunk/LibSharedMedia-3.0/LibSharedMedia-3.0.lua";
       flake = false;
     };
+
+    libprofessiondb = {
+      url = "file+https://mediafilez.forgecdn.net/files/10285/405/ProfessionDB-ProfessionDB-v1.10.2.zip";
+      flake = false;
+    };
   };
 
   outputs =
@@ -59,7 +64,7 @@
             };
           };
 
-          addonLibs = pkgs.runCommand "merrinxui-libs" { } ''
+          addonLibs = pkgs.runCommand "merrinxui-libs" { nativeBuildInputs = [ pkgs.unzip ]; } ''
             mkdir -p $out
             for d in LibStub CallbackHandler-1.0 AceAddon-3.0 AceConsole-3.0 AceEvent-3.0 AceDB-3.0 AceDBOptions-3.0 AceGUI-3.0 AceConfig-3.0; do
               cp -r ${inputs.ace3}/$d $out/$d
@@ -77,6 +82,73 @@
             mkdir -p $out/LibSharedMedia-3.0
             cp ${inputs.libsharedmedia} $out/LibSharedMedia-3.0/LibSharedMedia-3.0.lua
             cp ${pkgs.spdx-license-list-data.text}/text/LGPL-2.1-only.txt $out/LibSharedMedia-3.0-LICENSE.txt
+
+            expectedProfessionDbSha=a2bfd3575fe1d7419326d3f9d210c39bcae17346de6eab0ac9d2ecf37e9a0b28
+            actualProfessionDbSha=$(sha256sum ${inputs.libprofessiondb} | cut -d' ' -f1)
+            if [ "$actualProfessionDbSha" != "$expectedProfessionDbSha" ]; then
+              echo "LibProfessionDB zip sha256 mismatch: expected $expectedProfessionDbSha got $actualProfessionDbSha"
+              exit 1
+            fi
+
+            unzip -q ${inputs.libprofessiondb} -d professiondb-src
+            professionDbSrc=professiondb-src/ProfessionDB
+            professionDbToc="$professionDbSrc/ProfessionDB_Camelot.toc"
+            if [ ! -d "$professionDbSrc/Data/Forever" ] || [ ! -e "$professionDbToc" ]; then
+              echo "LibProfessionDB archive has no Data/Forever or Forever TOC"
+              exit 1
+            fi
+
+            mkdir -p $out/LibProfessionDB-1.0/Data/Forever/_core $out/LibProfessionDB-1.0/Data/Forever/enUS $out/LibProfessionDB-1.0/Data/Forever/enGB
+            cp "$professionDbSrc/LibProfessionDB-1.0.lua" $out/LibProfessionDB-1.0/LibProfessionDB-1.0.lua
+            cp "$professionDbSrc"/Data/Forever/_core/*.lua $out/LibProfessionDB-1.0/Data/Forever/_core/
+            cp "$professionDbSrc"/Data/Forever/enUS/*.lua $out/LibProfessionDB-1.0/Data/Forever/enUS/
+            cp "$professionDbSrc"/Data/Forever/enGB/*.lua $out/LibProfessionDB-1.0/Data/Forever/enGB/
+            cp "$professionDbSrc/LICENSE" $out/LibProfessionDB-1.0-LICENSE.txt
+
+            professionDbXml=$out/LibProfessionDB-1.0/LibProfessionDB-1.0.xml
+            {
+              echo '<Ui xmlns="http://www.blizzard.com/wow/ui/">'
+              echo '	<Script file="LibProfessionDB-1.0.lua"/>'
+            } > "$professionDbXml"
+
+            coreCount=0
+            enUsCount=0
+            enGbCount=0
+            while IFS= read -r raw || [ -n "$raw" ]; do
+              line=$(printf '%s' "$raw" | tr -d '\r')
+              line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+              case "$line" in
+                "Data\\Forever\\_core\\"*) kind=_core ;;
+                "Data\\Forever\\enUS\\"*) kind=enUS ;;
+                "Data\\Forever\\enGB\\"*) kind=enGB ;;
+                *) continue ;;
+              esac
+              rel=$(printf '%s' "$line" | tr '\\' '/')
+              if [ ! -e "$professionDbSrc/$rel" ]; then
+                echo "LibProfessionDB TOC references missing file: $rel"
+                exit 1
+              fi
+              echo "	<Script file=\"$line\"/>" >> "$professionDbXml"
+              case "$kind" in
+                _core) coreCount=$((coreCount + 1)) ;;
+                enUS) enUsCount=$((enUsCount + 1)) ;;
+                enGB) enGbCount=$((enGbCount + 1)) ;;
+              esac
+            done < "$professionDbToc"
+
+            echo '</Ui>' >> "$professionDbXml"
+
+            if [ "$coreCount" -ne 18 ] || [ "$enUsCount" -ne 13 ] || [ "$enGbCount" -ne 13 ]; then
+              echo "unexpected LibProfessionDB script counts: _core=$coreCount enUS=$enUsCount enGB=$enGbCount"
+              exit 1
+            fi
+
+            copiedCount=$(find $out/LibProfessionDB-1.0/Data/Forever -name '*.lua' | wc -l)
+            referencedCount=$((coreCount + enUsCount + enGbCount))
+            if [ "$copiedCount" -ne "$referencedCount" ]; then
+              echo "LibProfessionDB copied .lua files ($copiedCount) do not match referenced Data count ($referencedCount)"
+              exit 1
+            fi
           '';
 
           statusbarTextures = pkgs.writeText "statusbars.py" ''

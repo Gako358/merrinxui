@@ -21,14 +21,12 @@ local defaults = {
 		sellJunk = false,
 		junkKey = "alt-right",
 		baganator = true,
-		disenchantTooltip = true,
 	},
 	char = {
 		junk = {},
 	},
 }
 
-local tooltipHooked = false
 local baganatorRegistered = false
 
 local hookedFrames = setmetatable({}, { __mode = "k" })
@@ -51,64 +49,6 @@ local function itemSellPrice(itemID, link)
 		return price
 	end
 	return 0
-end
-
-local function auctionatorGetter()
-	local auctionator = _G.Auctionator
-	local api = type(auctionator) == "table" and auctionator.API
-	local v1 = type(api) == "table" and api.v1
-	local getPrice = type(v1) == "table" and v1.GetAuctionPriceByItemID
-	if type(getPrice) ~= "function" then
-		return nil
-	end
-	return getPrice
-end
-
-local function auctionatorPrice(itemID)
-	local auctionator = _G.Auctionator
-	local api = type(auctionator) == "table" and auctionator.API
-	local v1 = type(api) == "table" and api.v1
-	local getPrice = type(v1) == "table" and v1.GetAuctionPriceByItemID
-	if type(getPrice) ~= "function" then
-		return nil
-	end
-
-	local ok, price = pcall(getPrice, addonName, itemID)
-	if not ok then
-		ok, price = pcall(getPrice, itemID)
-	end
-	if not ok then
-		return nil
-	end
-	if issecretvalue(price) then
-		return nil
-	end
-	if type(price) == "table" then
-		if not issecretvalue(price.price) and type(price.price) == "number" then
-			return price.price
-		end
-		if not issecretvalue(price.value) and type(price.value) == "number" then
-			return price.value
-		end
-		return nil
-	end
-	if type(price) == "number" then
-		return price
-	end
-	return nil
-end
-
-local function auctioneerPrice(itemID)
-	local fn = L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI)
-	if type(fn) ~= "function" then
-		return nil
-	end
-
-	local ok, price = pcall(fn, itemID)
-	if not ok or issecretvalue(price) or type(price) ~= "number" or price <= 0 then
-		return nil
-	end
-	return price
 end
 
 local function readBagItem(bag, slot)
@@ -149,7 +89,6 @@ function Merchant:OnEnable()
 	self:RegisterEvent("MERCHANT_CLOSED")
 	self:RegisterEvent("BAG_UPDATE_DELAYED", "HookBagButtons")
 	self:HookBagButtons()
-	self:EnsureTooltipHook()
 	self:EnsureBaganator()
 end
 
@@ -161,7 +100,6 @@ function Merchant:Refresh()
 	if self.db.profile.enabled then
 		if self:IsEnabled() then
 			self:HookBagButtons()
-			self:EnsureTooltipHook()
 			self:EnsureBaganator()
 		else
 			self:Enable()
@@ -169,107 +107,6 @@ function Merchant:Refresh()
 	else
 		self:Disable()
 	end
-end
-
-function Merchant:PriceOf(itemID)
-	return L.FirstPrice({ auctioneerPrice, auctionatorPrice }, itemID)
-end
-
-function Merchant:DisenchantValue(itemID)
-	if issecretvalue(itemID) or type(itemID) ~= "number" then
-		return nil
-	end
-	if self.db.profile.disenchantTooltip ~= true then
-		return nil
-	end
-	if type(ns.DisenchantData) ~= "table" then
-		return nil
-	end
-
-	local _, _, quality, itemLevel = GetItemInfo(itemID)
-	if
-		issecretvalue(quality)
-		or issecretvalue(itemLevel)
-		or type(quality) ~= "number"
-		or quality < 2
-		or quality > 4
-		or type(itemLevel) ~= "number"
-	then
-		return nil
-	end
-
-	local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(itemID)
-	if issecretvalue(classID) or (classID ~= 2 and classID ~= 4) then
-		return nil
-	end
-
-	local outcomes = L.DisenchantOutcomes(ns.DisenchantData, quality, itemLevel, classID == 2)
-	if not outcomes then
-		return nil
-	end
-	return L.ExpectedValue(outcomes, function(id)
-		return self:PriceOf(id)
-	end)
-end
-
-function Merchant:OnTooltip(tooltip, data)
-	if issecretvalue(tooltip) or issecretvalue(data) then
-		return
-	end
-	if self.db.profile.disenchantTooltip ~= true then
-		return
-	end
-	if type(GetCoinTextureString) ~= "function" then
-		return
-	end
-	if L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI) == nil and auctionatorGetter() == nil then
-		return
-	end
-
-	local itemID = type(data) == "table" and data.id
-	if issecretvalue(itemID) then
-		return
-	end
-	if type(itemID) ~= "number" and tooltip and tooltip.GetItem then
-		local ok, _, link = pcall(tooltip.GetItem, tooltip)
-		if ok then
-			if issecretvalue(link) then
-				return
-			end
-			itemID = parseItemID(link)
-		end
-	end
-	if issecretvalue(itemID) or type(itemID) ~= "number" then
-		return
-	end
-
-	local value = self:DisenchantValue(itemID)
-	if issecretvalue(value) or type(value) ~= "number" then
-		return
-	end
-
-	tooltip:AddLine("Disenchant: ~" .. GetCoinTextureString(value), 1, 0.82, 0)
-	tooltip:Show()
-end
-
-function Merchant:EnsureTooltipHook()
-	if tooltipHooked then
-		return
-	end
-	if
-		type(TooltipDataProcessor) ~= "table"
-		or type(TooltipDataProcessor.AddTooltipPostCall) ~= "function"
-		or type(Enum) ~= "table"
-		or type(Enum.TooltipDataType) ~= "table"
-		or Enum.TooltipDataType.Item == nil
-	then
-		return
-	end
-
-	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-		self:OnTooltip(tooltip, data)
-	end)
-	tooltipHooked = true
 end
 
 function Merchant:EnsureBaganator()
@@ -578,13 +415,6 @@ function Merchant:GetTabOptions()
 				get = get("baganator"),
 				set = set("baganator"),
 			},
-			disenchantTooltip = {
-				type = "toggle",
-				name = "Disenchant tooltip",
-				order = 6,
-				get = get("disenchantTooltip"),
-				set = set("disenchantTooltip"),
-			},
 		},
 	}
 end
@@ -625,12 +455,6 @@ function Merchant:GetDebugChecks()
 					n = n + 1
 				end
 				return "INFO", n, self.db.profile.sellJunk == true
-			end,
-		},
-		{
-			name = "price-sources",
-			run = function()
-				return "INFO", L.MarketPriceFn(_G.MerrinxUI_AuctioneerAPI) ~= nil, auctionatorGetter() ~= nil
 			end,
 		},
 	}
