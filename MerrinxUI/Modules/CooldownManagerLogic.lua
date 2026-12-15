@@ -170,7 +170,12 @@ local function copyBar(bar)
 	local out = {}
 	for k, v in pairs(bar) do
 		if k == "position" and type(v) == "table" then
-			out.position = { point = v.point, x = v.x, y = v.y }
+			out.position = {
+				point = v.point,
+				x = v.x,
+				y = v.y,
+				relativePoint = (v.relativePoint == "CENTER") and "CENTER" or nil,
+			}
 		else
 			out[k] = v
 		end
@@ -206,12 +211,17 @@ end
 
 local function sanitizePosition(value, fallback)
 	if type(value) ~= "table" then
-		return { point = fallback.point, x = fallback.x, y = fallback.y }
+		return { point = fallback.point, x = fallback.x, y = fallback.y, relativePoint = fallback.relativePoint }
 	end
 	if type(value.point) ~= "string" or type(value.x) ~= "number" or type(value.y) ~= "number" then
-		return { point = fallback.point, x = fallback.x, y = fallback.y }
+		return { point = fallback.point, x = fallback.x, y = fallback.y, relativePoint = fallback.relativePoint }
 	end
-	return { point = value.point, x = value.x, y = value.y }
+	return {
+		point = value.point,
+		x = value.x,
+		y = value.y,
+		relativePoint = (value.relativePoint == "CENTER") and "CENTER" or nil,
+	}
 end
 
 local function boolOr(value, fallback)

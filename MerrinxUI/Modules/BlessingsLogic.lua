@@ -161,3 +161,133 @@ function L.Pick(members, opts)
 	end
 	return nil
 end
+
+L.MARK = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }
+L.GIFT = { 21849, 21850 }
+L.THORNS = { 467, 782, 1075, 8914, 9756, 9910 }
+L.GIFT_REAGENT = { [21849] = 17021, [21850] = 17026 }
+L.THORNS_CAP = 300
+
+function L.DruidSpells(isKnown, useGift, reagentCount)
+	local out = {}
+	local _, markID = L.Highest(L.MARK, isKnown)
+	if markID then
+		out.mark = markID
+	end
+	local _, thornsID = L.Highest(L.THORNS, isKnown)
+	if thornsID then
+		out.thorns = thornsID
+	end
+	if useGift == true then
+		local _, giftID = L.Highest(L.GIFT, isKnown)
+		if giftID and reagentCount(L.GIFT_REAGENT[giftID]) > 0 then
+			out.gift = giftID
+		end
+	end
+	return out
+end
+
+function L.DruidPick(members, opts)
+	local spells, never, thornsSet, threshold = opts.spells, opts.never, opts.thorns, opts.threshold
+	local thornsThreshold = math.min(threshold, L.THORNS_CAP)
+
+	local function isMarkNeedy(m)
+		return (spells.gift ~= nil or spells.mark ~= nil) and not never[m.key] and m.mark < threshold
+	end
+
+	local function isThornsNeedy(m)
+		return spells.thorns ~= nil and thornsSet[m.key] == true and m.thorns ~= nil and m.thorns < thornsThreshold
+	end
+
+	local count = 0
+	local anyMarkNeedy = false
+	for _, m in ipairs(members) do
+		if isMarkNeedy(m) then
+			count = count + 1
+			anyMarkNeedy = true
+		end
+		if isThornsNeedy(m) then
+			count = count + 1
+		end
+	end
+
+	local result = nil
+
+	if spells.gift ~= nil and anyMarkNeedy then
+		local groups = {}
+		for _, m in ipairs(members) do
+			if isMarkNeedy(m) then
+				local subgroup = m.subgroup or 1
+				local group = groups[subgroup]
+				if group == nil then
+					group = { count = 0, hasInRange = false }
+					groups[subgroup] = group
+				end
+				group.count = group.count + 1
+				if m.inRange then
+					group.hasInRange = true
+				end
+			end
+		end
+		local bestSubgroup, bestGroup = nil, nil
+		for subgroup, group in pairs(groups) do
+			if group.hasInRange then
+				if
+					bestGroup == nil
+					or group.count > bestGroup.count
+					or (group.count == bestGroup.count and subgroup < bestSubgroup)
+				then
+					bestSubgroup, bestGroup = subgroup, group
+				end
+			end
+		end
+		if bestSubgroup then
+			local target, targetMark = nil, nil
+			for _, m in ipairs(members) do
+				if isMarkNeedy(m) and m.inRange and (m.subgroup or 1) == bestSubgroup then
+					if target == nil or m.mark < targetMark then
+						target, targetMark = m, m.mark
+					end
+				end
+			end
+			if target then
+				result = { unit = target.unit, spellID = spells.gift, kind = "gift" }
+			end
+		end
+	else
+		local target, targetMark = nil, nil
+		for _, m in ipairs(members) do
+			if isMarkNeedy(m) and m.inRange then
+				if target == nil or m.mark < targetMark then
+					target, targetMark = m, m.mark
+				end
+			end
+		end
+		if target then
+			result = { unit = target.unit, spellID = spells.mark, kind = "mark" }
+		end
+	end
+
+	if result == nil then
+		local target, targetThorns = nil, nil
+		for _, m in ipairs(members) do
+			if isThornsNeedy(m) and m.inRange then
+				if target == nil or m.thorns < targetThorns then
+					target, targetThorns = m, m.thorns
+				end
+			end
+		end
+		if target then
+			result = { unit = target.unit, spellID = spells.thorns, kind = "thorns" }
+		end
+	end
+
+	if result then
+		result.count = count
+		return result
+	end
+	if count > 0 then
+		return { outOfRange = true, count = count }
+	end
+	return nil
+end

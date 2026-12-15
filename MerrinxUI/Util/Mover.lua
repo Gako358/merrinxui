@@ -53,15 +53,24 @@ local function offsetOf(entry)
 	)
 end
 
+local function storeOffset(entry, pos, x, y, defaultPoint)
+	local anchor = entry.getAnchor and entry.getAnchor()
+	if anchor then
+		x, y = MoverLogic.Repin("CENTER", anchor, x, y, entry.frame:GetWidth(), entry.frame:GetHeight())
+		pos.point, pos.relativePoint = anchor, "CENTER"
+	else
+		pos.point = defaultPoint
+	end
+	pos.x, pos.y = x, y
+end
+
 local function savePosition(entry)
 	local x, y = offsetOf(entry)
 	if not x then
 		return
 	end
 	local pos = entry.getPosition()
-	pos.point = pos.point or "CENTER"
-	pos.x = x
-	pos.y = y
+	storeOffset(entry, pos, x, y, pos.point or "CENTER")
 end
 
 local function vline(tex, parent, x)
@@ -442,12 +451,21 @@ local function createOverlay(entry)
 end
 
 -- onMoved runs after the user drags the frame or types a position.
-function Mover:Register(frame, label, getPosition, onMoved)
+-- getAnchor, when given, returns the point to pin the frame's CENTER-relative
+-- position to (e.g. a corner that should stay fixed as the frame resizes).
+function Mover:Register(frame, label, getPosition, onMoved, getAnchor)
 	if entries[frame] then
 		return
 	end
 
-	local entry = { frame = frame, label = label, getPosition = getPosition, onMoved = onMoved, dragging = false }
+	local entry = {
+		frame = frame,
+		label = label,
+		getPosition = getPosition,
+		onMoved = onMoved,
+		getAnchor = getAnchor,
+		dragging = false,
+	}
 	entry.overlay = createOverlay(entry)
 	entries[frame] = entry
 
@@ -484,9 +502,24 @@ function Mover:Apply(frame)
 	end
 
 	local pos = entry.getPosition()
-	local point = pos.point or "CENTER"
+	local anchor = entry.getAnchor and entry.getAnchor()
+	if anchor then
+		local rel = pos.relativePoint or pos.point or "CENTER"
+		if rel == "CENTER" and not (pos.point == anchor and pos.relativePoint == "CENTER") then
+			pos.x, pos.y = MoverLogic.Repin(
+				pos.point or "CENTER",
+				anchor,
+				pos.x or 0,
+				pos.y or 0,
+				frame:GetWidth(),
+				frame:GetHeight()
+			)
+			pos.point = anchor
+			pos.relativePoint = "CENTER"
+		end
+	end
 	frame:ClearAllPoints()
-	frame:SetPoint(point, UIParent, point, pos.x or 0, pos.y or 0)
+	frame:SetPoint(pos.point or "CENTER", UIParent, pos.relativePoint or pos.point or "CENTER", pos.x or 0, pos.y or 0)
 
 	if entry.dragging then
 		return true
@@ -529,8 +562,7 @@ local function stopMoving(frame)
 			UIParent:GetHeight(),
 			UIParent:GetEffectiveScale()
 		)
-		local pos = entry.getPosition()
-		pos.point, pos.x, pos.y = "CENTER", x, y
+		storeOffset(entry, entry.getPosition(), x, y, "CENTER")
 	end
 
 	Mover:Apply(frame)
@@ -656,12 +688,13 @@ ns.Debug:RegisterChecks("Mover", function()
 
 				local pos = entry.getPosition()
 				local expectedPoint = pos.point or "CENTER"
+				local expectedRelPoint = pos.relativePoint or expectedPoint
 				local expectedX = pos.x or 0
 				local expectedY = pos.y or 0
 
 				local ok = point == expectedPoint
 					and rel == UIParent
-					and relPoint == point
+					and relPoint == expectedRelPoint
 					and math.abs(x - expectedX) <= 0.5
 					and math.abs(y - expectedY) <= 0.5
 				return ok and "PASS" or "FAIL", point, x, y

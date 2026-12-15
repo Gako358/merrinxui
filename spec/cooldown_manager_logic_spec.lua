@@ -445,6 +445,27 @@ describe("CooldownManagerLogic", function()
 			assert.are.equal(37, L.SanitizeBar("custom2", { kind = "cooldown", iconSize = 36.6 }).iconSize)
 		end)
 
+		it("keeps relativePoint only when exactly CENTER", function()
+			local fixedKey = "cooldowns"
+
+			local kept =
+				L.SanitizeBar(fixedKey, { position = { point = "TOPRIGHT", relativePoint = "CENTER", x = 1, y = 2 } })
+			assert.are.same({ point = "TOPRIGHT", x = 1, y = 2, relativePoint = "CENTER" }, kept.position)
+
+			local bogus =
+				L.SanitizeBar(fixedKey, { position = { point = "TOPRIGHT", relativePoint = "BOGUS", x = 1, y = 2 } })
+			assert.is_nil(bogus.position.relativePoint)
+
+			local legacy = L.SanitizeBar(fixedKey, { position = { point = "CENTER", x = 0, y = -200 } })
+			assert.are.same({ point = "CENTER", x = 0, y = -200 }, legacy.position)
+
+			local originalPosition = L.DEFAULT_BARS[fixedKey].position
+			L.DEFAULT_BARS[fixedKey].position = { point = "TOPRIGHT", relativePoint = "CENTER", x = 5, y = 6 }
+			local copied = L.SanitizeBar(fixedKey, "not a table")
+			L.DEFAULT_BARS[fixedKey].position = originalPosition
+			assert.are.equal("CENTER", copied.position.relativePoint)
+		end)
+
 		it("sanitizes profiles without mutating DEFAULT_BARS and labels entries", function()
 			local original = L.DEFAULT_BARS.cooldowns.iconSize
 			local profile = {

@@ -810,14 +810,63 @@ local function flowDirectionEnum(direction)
 	return value
 end
 
-local function applyFlow(container, anchor, growth)
-	if type(container.SetFlowLayoutGrowthDirection) ~= "function" then
+local function flowAxisEnum(axis)
+	if type(AnchorUtil) ~= "table" or type(AnchorUtil.FlowLayoutAxis) ~= "table" then
+		flowMissing[axis] = true
+		return nil
+	end
+	local value = AnchorUtil.FlowLayoutAxis[flowDirectionKey(axis)]
+	if value == nil then
+		flowMissing[axis] = true
+	end
+	return value
+end
+
+local function applyFlow(container, anchor, growth, flow)
+	local hasAxis = type(container.SetFlowLayoutAxis) == "function"
+	local hasAnchorPoint = type(container.SetFlowLayoutAnchorPoint) == "function"
+	local hasGrowth = type(container.SetFlowLayoutGrowthDirection) == "function"
+
+	if flow then
+		if hasAxis then
+			local axis = flowAxisEnum(flow.axis)
+			if axis ~= nil then
+				pcall(container.SetFlowLayoutAxis, container, axis)
+			end
+		end
+		if hasAnchorPoint then
+			pcall(container.SetFlowLayoutAnchorPoint, container, flow.point)
+		end
+		if hasGrowth then
+			local gx = flowDirectionEnum(flow.growX)
+			local gy = flowDirectionEnum(flow.growY)
+			if gx ~= nil and gy ~= nil then
+				pcall(container.SetFlowLayoutGrowthDirection, container, gx, gy)
+			end
+		end
+		container.mxuiFlowPinned = true
 		return
 	end
-	local resolved = L.ResolveGrowth(anchor, growth)
-	local dir = flowDirectionEnum(resolved)
-	if dir ~= nil then
-		pcall(container.SetFlowLayoutGrowthDirection, container, dir, dir)
+
+	if container.mxuiFlowPinned then
+		if hasAxis then
+			local horizontal = flowAxisEnum("HORIZONTAL")
+			if horizontal ~= nil then
+				pcall(container.SetFlowLayoutAxis, container, horizontal)
+			end
+		end
+		if hasAnchorPoint then
+			pcall(container.SetFlowLayoutAnchorPoint, container, "TOPLEFT")
+		end
+		container.mxuiFlowPinned = nil
+	end
+
+	if hasGrowth then
+		local resolved = L.ResolveGrowth(anchor, growth)
+		local dir = flowDirectionEnum(resolved)
+		if dir ~= nil then
+			pcall(container.SetFlowLayoutGrowthDirection, container, dir, dir)
+		end
 	end
 end
 
@@ -905,9 +954,14 @@ local function configureContainers(state, la, ga)
 	local c = state.containers
 	local content = state.content
 
-	local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET, la.debuffX, la.debuffY)
+	local debuffFlow = L.AuraFlow(la.debuffAnchor, la.debuffGrowth, L.AURA_INSET, la.debuffX, la.debuffY, la.debuffSize)
 	c.debuffs:ClearAllPoints()
-	c.debuffs:SetPoint(dpoint, content, drelPoint, dx, dy)
+	if debuffFlow then
+		c.debuffs:SetPoint(debuffFlow.point, content, debuffFlow.relPoint, debuffFlow.x, debuffFlow.y)
+	else
+		local dpoint, drelPoint, dx, dy = L.AuraPoint(la.debuffAnchor, L.AURA_INSET, la.debuffX, la.debuffY)
+		c.debuffs:SetPoint(dpoint, content, drelPoint, dx, dy)
+	end
 	c.debuffs:SetAuraGroupFilterString("debuffs", L.DebuffFilter(ga.debuffScope))
 	c.debuffs:SetAuraGroupMaxFrameCount("debuffs", la.debuffMax)
 	c.debuffs:SetAuraGroupLayout("debuffs", {
@@ -916,11 +970,16 @@ local function configureContainers(state, la, ga)
 		elementSpacing = L.AURA_SPACING,
 	})
 	c.debuffs:SetAuraGroupEnabled("debuffs", la.debuffs)
-	applyFlow(c.debuffs, la.debuffAnchor, la.debuffGrowth)
+	applyFlow(c.debuffs, la.debuffAnchor, la.debuffGrowth, debuffFlow)
 
-	local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET, la.buffX, la.buffY)
+	local buffFlow = L.AuraFlow(la.buffAnchor, la.buffGrowth, L.AURA_INSET, la.buffX, la.buffY, la.buffSize)
 	c.buffs:ClearAllPoints()
-	c.buffs:SetPoint(bpoint, content, brelPoint, bx, by)
+	if buffFlow then
+		c.buffs:SetPoint(buffFlow.point, content, buffFlow.relPoint, buffFlow.x, buffFlow.y)
+	else
+		local bpoint, brelPoint, bx, by = L.AuraPoint(la.buffAnchor, L.AURA_INSET, la.buffX, la.buffY)
+		c.buffs:SetPoint(bpoint, content, brelPoint, bx, by)
+	end
 	local groups = buffGroups(la.buffMax)
 
 	c.buffs:SetAuraGroupFilterString("listMine", L.FILTERS.buffsMine)
@@ -942,11 +1001,17 @@ local function configureContainers(state, la, ga)
 	})
 	c.buffs:SetAuraGroupCandidateFilters("listAny", { includeSpellIDs = groups.listAny.ids })
 	c.buffs:SetAuraGroupEnabled("listAny", la.buffs and groups.listAny.enabled)
-	applyFlow(c.buffs, la.buffAnchor, la.buffGrowth)
+	applyFlow(c.buffs, la.buffAnchor, la.buffGrowth, buffFlow)
 
-	local fpoint, frelPoint, fx, fy = L.AuraPoint(la.defensiveAnchor, L.AURA_INSET, la.defensiveX, la.defensiveY)
+	local defensiveFlow =
+		L.AuraFlow(la.defensiveAnchor, la.defensiveGrowth, L.AURA_INSET, la.defensiveX, la.defensiveY, la.defensiveSize)
 	c.defensives:ClearAllPoints()
-	c.defensives:SetPoint(fpoint, content, frelPoint, fx, fy)
+	if defensiveFlow then
+		c.defensives:SetPoint(defensiveFlow.point, content, defensiveFlow.relPoint, defensiveFlow.x, defensiveFlow.y)
+	else
+		local fpoint, frelPoint, fx, fy = L.AuraPoint(la.defensiveAnchor, L.AURA_INSET, la.defensiveX, la.defensiveY)
+		c.defensives:SetPoint(fpoint, content, frelPoint, fx, fy)
+	end
 	c.defensives:SetAuraGroupFilterString("defensives", L.FILTERS.allBuffs)
 	c.defensives:SetAuraGroupMaxFrameCount("defensives", la.defensiveMax)
 	c.defensives:SetAuraGroupLayout("defensives", {
@@ -957,7 +1022,7 @@ local function configureContainers(state, la, ga)
 	local fIds = defensiveIds()
 	c.defensives:SetAuraGroupCandidateFilters("defensives", { includeSpellIDs = fIds })
 	c.defensives:SetAuraGroupEnabled("defensives", la.defensives and next(fIds) ~= nil)
-	applyFlow(c.defensives, la.defensiveAnchor, la.defensiveGrowth)
+	applyFlow(c.defensives, la.defensiveAnchor, la.defensiveGrowth, defensiveFlow)
 
 	local cpoint, crelPoint, cx, cy = L.AuraPoint(la.centerAnchor, L.AURA_INSET, la.centerX, la.centerY)
 	c.center:ClearAllPoints()

@@ -76,3 +76,27 @@ end
 function MoverLogic.FormatOffset(x, y)
 	return string.format("%d, %d", math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5))
 end
+
+local function fx(point)
+	if point and point:find("LEFT") then
+		return -0.5
+	elseif point and point:find("RIGHT") then
+		return 0.5
+	end
+	return 0
+end
+
+local function fy(point)
+	if point and point:find("TOP") then
+		return 0.5
+	elseif point and point:find("BOTTOM") then
+		return -0.5
+	end
+	return 0
+end
+
+-- x, y: offset of the frame's `from` point relative to the parent CENTER.
+-- Returns the offset of the frame's `to` point relative to the parent CENTER.
+function MoverLogic.Repin(from, to, x, y, width, height)
+	return x - fx(from) * width + fx(to) * width, y - fy(from) * height + fy(to) * height
+end

@@ -487,6 +487,72 @@ describe("RaidFrameLogic", function()
 		assert.are.same({ 0, 15 }, { L.GrowthOffset("UP", 2, 14, 1) })
 	end)
 
+	it("AuraFlow pins the first icon at corner/side anchors and nils out for centred anchors", function()
+		assert.are.same({
+			point = "TOPRIGHT",
+			relPoint = "TOPRIGHT",
+			x = -2,
+			y = -2,
+			axis = "HORIZONTAL",
+			growX = "LEFT",
+			growY = "DOWN",
+		}, L.AuraFlow("TOPRIGHT", "AUTO", 2, 0, 0, 20))
+
+		assert.are.same({
+			point = "TOPLEFT",
+			relPoint = "TOPRIGHT",
+			x = -22,
+			y = -2,
+			axis = "HORIZONTAL",
+			growX = "RIGHT",
+			growY = "DOWN",
+		}, L.AuraFlow("TOPRIGHT", "RIGHT", 2, 0, 0, 20))
+
+		assert.are.same({
+			point = "TOPRIGHT",
+			relPoint = "RIGHT",
+			x = -2,
+			y = 10,
+			axis = "VERTICAL",
+			growX = "LEFT",
+			growY = "DOWN",
+		}, L.AuraFlow("RIGHT", "DOWN", 2, 0, 0, 20))
+
+		assert.are.same({
+			point = "TOPLEFT",
+			relPoint = "LEFT",
+			x = 2,
+			y = 10,
+			axis = "HORIZONTAL",
+			growX = "RIGHT",
+			growY = "DOWN",
+		}, L.AuraFlow("LEFT", "AUTO", 2, 0, 0, 20))
+
+		assert.are.same({
+			point = "BOTTOMLEFT",
+			relPoint = "BOTTOMLEFT",
+			x = 7,
+			y = 5,
+			axis = "VERTICAL",
+			growX = "RIGHT",
+			growY = "UP",
+		}, L.AuraFlow("BOTTOMLEFT", "UP", 2, 5, 3, 20))
+
+		assert.are.same({
+			point = "BOTTOMRIGHT",
+			relPoint = "BOTTOMRIGHT",
+			x = -2,
+			y = 2,
+			axis = "VERTICAL",
+			growX = "LEFT",
+			growY = "UP",
+		}, L.AuraFlow("BOTTOMRIGHT", "UP", 2, 0, 0, 20))
+
+		assert.is_nil(L.AuraFlow("TOP", "AUTO", 2, 0, 0, 20))
+		assert.is_nil(L.AuraFlow("BOTTOM", "UP", 2, 0, 0, 20))
+		assert.is_nil(L.AuraFlow("CENTER", "LEFT", 2, 0, 0, 20))
+	end)
+
 	it("StatusText reports offline, ghost or dead, else nothing", function()
 		assert.are.equal("Offline", L.StatusText(false, false, false))
 		assert.are.equal("Ghost", L.StatusText(true, true, true))

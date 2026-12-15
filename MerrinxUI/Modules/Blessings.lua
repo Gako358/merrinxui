@@ -17,13 +17,15 @@ local defaults = {
 	char = {
 		assignments = {},
 		overrides = {},
+		druidNever = {},
+		thorns = {},
 	},
 }
 for _, class in ipairs(L.CLASSES) do
 	defaults.char.assignments[class] = 0
 end
 
-_G["BINDING_NAME_" .. L.BINDING] = "Cast next paladin blessing"
+_G["BINDING_NAME_" .. L.BINDING] = "Cast next group buff"
 
 local function isKnown(id)
 	if type(C_SpellBook) ~= "table" then
@@ -74,7 +76,7 @@ local function groupMemberUsable(unit)
 end
 
 -- Unreadable or secret reads are treated as math.huge: not needy rather than wrongly urgent.
-local function auraRemaining(unit, spellID, now)
+local function auraRemaining(unit, spellID, now, filter)
 	local name = C_Spell.GetSpellName(spellID)
 	if issecretvalue(name) then
 		return math.huge
@@ -82,7 +84,7 @@ local function auraRemaining(unit, spellID, now)
 	if type(name) ~= "string" then
 		return 0
 	end
-	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL|PLAYER")
+	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, filter)
 	if not ok or issecretvalue(aura) then
 		return math.huge
 	end
@@ -101,7 +103,10 @@ end
 -- Index 1 resolves the aura name for any rank, since the name is the same for every rank.
 local function remainingFor(unit, bid, now)
 	local def = L.BLESSINGS[bid]
-	return math.max(auraRemaining(unit, def.single[1], now), auraRemaining(unit, def.greater[1], now))
+	return math.max(
+		auraRemaining(unit, def.single[1], now, "HELPFUL|PLAYER"),
+		auraRemaining(unit, def.greater[1], now, "HELPFUL|PLAYER")
+	)
 end
 
 local function inRangeFor(unit, singleID)
@@ -141,17 +146,31 @@ end
 function Blessings:Roster()
 	local roster = {}
 	local playerKey, playerClass = canonicalKey("player"), classOf("player")
+	local playerEntry
 	if playerKey and playerClass then
-		roster[#roster + 1] = { key = playerKey, name = UnitName("player"), class = playerClass, unit = "player" }
+		playerEntry = { key = playerKey, name = UnitName("player"), class = playerClass, unit = "player", subgroup = 1 }
+		roster[#roster + 1] = playerEntry
 	end
-	local units = GL.GroupUnits(IsInRaid(), GetNumGroupMembers())
-	for _, unit in ipairs(units) do
+	local inRaid = IsInRaid()
+	local units = GL.GroupUnits(inRaid, GetNumGroupMembers())
+	for i, unit in ipairs(units) do
 		local isPlayerUnit = UnitIsUnit(unit, "player")
-		if isPlayerUnit ~= true and not issecretvalue(isPlayerUnit) then
+		local subgroup = 1
+		if inRaid then
+			local ok, _, _, sg = pcall(GetRaidRosterInfo, i)
+			if ok and type(sg) == "number" then
+				subgroup = sg
+			end
+		end
+		if not issecretvalue(isPlayerUnit) and isPlayerUnit == true then
+			if playerEntry and inRaid then
+				playerEntry.subgroup = subgroup
+			end
+		elseif isPlayerUnit ~= true and not issecretvalue(isPlayerUnit) then
 			local key, class = canonicalKey(unit), classOf(unit)
 			local name = UnitName(unit)
 			if key and class and type(name) == "string" and not issecretvalue(name) then
-				roster[#roster + 1] = { key = key, name = name, class = class, unit = unit }
+				roster[#roster + 1] = { key = key, name = name, class = class, unit = unit, subgroup = subgroup }
 			end
 		end
 	end
@@ -202,7 +221,65 @@ function Blessings:BuildMembers(spells)
 	return members
 end
 
+function Blessings:BuildDruidMembers(spells)
+	local now = GetTime()
+	local members = {}
+	for _, entry in ipairs(self:Roster()) do
+		if entry.unit == "player" or groupMemberUsable(entry.unit) then
+			local mark = math.max(
+				auraRemaining(entry.unit, L.MARK[1], now, "HELPFUL"),
+				auraRemaining(entry.unit, L.GIFT[1], now, "HELPFUL")
+			)
+			local thorns = nil
+			if self.db.char.thorns[entry.key] then
+				thorns = auraRemaining(entry.unit, L.THORNS[1], now, "HELPFUL")
+			end
+			members[#members + 1] = {
+				unit = entry.unit,
+				key = entry.key,
+				subgroup = entry.subgroup or 1,
+				inRange = inRangeFor(entry.unit, spells.mark or spells.thorns),
+				mark = mark,
+				thorns = thorns,
+			}
+		end
+	end
+	return members
+end
+
+function Blessings:ChooseDruidTarget()
+	local spells = L.DruidSpells(isKnown, self.db.profile.useGreater, C_Item.GetItemCount)
+	local result = L.DruidPick(self:BuildDruidMembers(spells), {
+		spells = spells,
+		never = self.db.char.druidNever,
+		thorns = self.db.char.thorns,
+		threshold = self.db.profile.rebuffMinutes * 60,
+	})
+	if result == nil then
+		button:SetAttribute("type", nil)
+		UIErrorsFrame:AddMessage("Blessings: all buffs up")
+		return
+	end
+	if result.outOfRange then
+		button:SetAttribute("type", nil)
+		UIErrorsFrame:AddMessage("Blessings: " .. result.count .. " need a buff, out of range")
+		return
+	end
+	local spellName = C_Spell.GetSpellName(result.spellID)
+	if type(spellName) ~= "string" or issecretvalue(spellName) then
+		button:SetAttribute("type", nil)
+		return
+	end
+	button:SetAttribute("type", "spell")
+	button:SetAttribute("spell", spellName)
+	button:SetAttribute("unit", result.unit)
+end
+
 function Blessings:ChooseTarget()
+	if self.isDruid then
+		self:ChooseDruidTarget()
+		return
+	end
 	local spells = L.Spells(isKnown, self.db.profile.useGreater and C_Item.GetItemCount(L.SYMBOL_OF_KINGS) > 0)
 	local result = L.Pick(self:BuildMembers(spells), {
 		assignments = self.db.char.assignments,
@@ -250,6 +327,9 @@ button:SetScript("PreClick", function(_, _, down)
 end)
 
 function Blessings:SendMessage(msg)
+	if not self.isPaladin then
+		return
+	end
 	if not self.db.profile.sync then
 		return
 	end
@@ -285,6 +365,9 @@ function Blessings:SendOwnOverrides()
 end
 
 function Blessings:ScheduleJoinSync()
+	if not self.isPaladin then
+		return
+	end
 	if self.joinTimer then
 		self.joinTimer:Cancel()
 	end
@@ -296,6 +379,9 @@ function Blessings:ScheduleJoinSync()
 end
 
 function Blessings:ScheduleSelfSend(withOverrides)
+	if not self.isPaladin then
+		return
+	end
 	if withOverrides then
 		self.sendOverridesPending = true
 	end
@@ -327,6 +413,16 @@ function Blessings:SetOverride(key, bid)
 	for _, msg in ipairs(S.EncodeNormal({ { pally = myKey, class = myClass, target = key, bid = bid or 0 } })) do
 		self:SendMessage(msg)
 	end
+end
+
+function Blessings:SetMarkNever(key, never)
+	self.db.char.druidNever[key] = never and true or nil
+	ns.BlessingsOptions.Refresh(self)
+end
+
+function Blessings:SetThorns(key, enabled)
+	self.db.char.thorns[key] = enabled and true or nil
+	ns.BlessingsOptions.Refresh(self)
 end
 
 function Blessings:RankOf(unit)
@@ -460,6 +556,9 @@ function Blessings:OnCombatStart()
 end
 
 function Blessings:ApplySyncState()
+	if not self.isPaladin then
+		return
+	end
 	if self.db.profile.sync then
 		if not self.syncRegistered then
 			pcall(C_ChatInfo.RegisterAddonMessagePrefix, S.PREFIX)
@@ -476,6 +575,8 @@ end
 
 function Blessings:OnInitialize()
 	self.isPaladin = select(2, UnitClass("player")) == "PALADIN"
+	self.isDruid = select(2, UnitClass("player")) == "DRUID"
+	self.supported = self.isPaladin or self.isDruid
 	self.db = ns.addon.db:RegisterNamespace("Blessings", defaults)
 	self.peers = {}
 	self.rosterIndex = {}
@@ -483,7 +584,7 @@ function Blessings:OnInitialize()
 	self.wasInGroup = false
 	self.lastSelfSent = nil
 	self.syncRegistered = false
-	self:SetEnabledState(self.db.profile.enabled and self.isPaladin)
+	self:SetEnabledState(self.db.profile.enabled and self.supported)
 end
 
 function Blessings:OnEnable()
@@ -492,7 +593,9 @@ function Blessings:OnEnable()
 	self:RegisterEvent("GROUP_ROSTER_UPDATE", "OnGroupRosterChanged")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnPlayerEnteringWorld")
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombatStart")
-	self:RegisterEvent("SPELLS_CHANGED", "OnSpellsChanged")
+	if self.isPaladin then
+		self:RegisterEvent("SPELLS_CHANGED", "OnSpellsChanged")
+	end
 	self:ApplySyncState()
 	if self.wasInGroup then
 		self:ScheduleJoinSync()
@@ -517,7 +620,7 @@ function Blessings:OnDisable()
 end
 
 function Blessings:Refresh()
-	if self.db.profile.enabled and self.isPaladin then
+	if self.db.profile.enabled and self.supported then
 		if self:IsEnabled() then
 			self:ApplySyncState()
 			ns.BlessingsOptions.Refresh(self)
@@ -562,8 +665,15 @@ function Blessings:GetDebugChecks()
 		{
 			name = "state",
 			run = function()
-				if not self.isPaladin then
-					return "SKIP", "not a paladin"
+				if not self.supported then
+					return "SKIP", "unsupported class"
+				end
+				if self.isDruid then
+					return "INFO",
+						button ~= nil,
+						GetBindingKey(L.BINDING) or "unbound",
+						tostring(GetCVarBool("ActionButtonUseKeyDown")),
+						"druid"
 				end
 				local peerCount = 0
 				for _ in pairs(self.peers) do

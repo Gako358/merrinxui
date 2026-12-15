@@ -93,4 +93,26 @@ describe("MoverLogic", function()
 			assert.are.equal("-3, 101", ns.MoverLogic.FormatOffset(-3.4, 100.6))
 		end)
 	end)
+
+	describe("Repin", function()
+		it("repins from CENTER to TOPRIGHT", function()
+			assert.are.same({ 50, -180 }, { ns.MoverLogic.Repin("CENTER", "TOPRIGHT", 0, -200, 100, 40) })
+		end)
+
+		it("repins from TOPRIGHT to TOPLEFT", function()
+			assert.are.same({ -50, -180 }, { ns.MoverLogic.Repin("TOPRIGHT", "TOPLEFT", 50, -180, 100, 40) })
+		end)
+
+		it("repins from BOTTOMLEFT to CENTER", function()
+			assert.are.same({ 0, -200 }, { ns.MoverLogic.Repin("BOTTOMLEFT", "CENTER", -50, -220, 100, 40) })
+		end)
+
+		it("leaves the offset unchanged when from and to match", function()
+			assert.are.same({ 3, 4 }, { ns.MoverLogic.Repin("TOPLEFT", "TOPLEFT", 3, 4, 100, 40) })
+		end)
+
+		it("treats an unknown point as CENTER", function()
+			assert.are.same({ 5, -5 }, { ns.MoverLogic.Repin("FOO", "BOTTOMRIGHT", 0, 0, 10, 10) })
+		end)
+	end)
 end)

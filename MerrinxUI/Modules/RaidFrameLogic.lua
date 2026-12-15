@@ -441,6 +441,56 @@ function L.ResolveGrowth(anchor, growth)
 	return L.AuraGrowth(anchor)
 end
 
+local function flowFactorX(point)
+	if point:find("LEFT") then
+		return -0.5
+	elseif point:find("RIGHT") then
+		return 0.5
+	end
+	return 0
+end
+
+local function flowFactorY(point)
+	if point:find("TOP") then
+		return 0.5
+	elseif point:find("BOTTOM") then
+		return -0.5
+	end
+	return 0
+end
+
+function L.AuraFlow(anchor, growth, inset, x, y, size)
+	local dir = L.ResolveGrowth(anchor, growth)
+	local p0, relPoint, ax, ay = L.AuraPoint(anchor, inset, x, y)
+	if p0 == "TOP" or p0 == "BOTTOM" or p0 == "CENTER" then
+		return nil
+	end
+
+	local axis, growX, growY
+	if dir == "LEFT" or dir == "RIGHT" then
+		axis = "HORIZONTAL"
+		growX = dir
+		growY = p0:match("^BOTTOM") and "UP" or "DOWN"
+	else
+		axis = "VERTICAL"
+		growY = dir
+		growX = p0:match("RIGHT$") and "LEFT" or "RIGHT"
+	end
+
+	local point = (growY == "UP" and "BOTTOM" or "TOP") .. (growX == "LEFT" and "RIGHT" or "LEFT")
+	local s = tonumber(size) or 0
+
+	return {
+		point = point,
+		relPoint = relPoint,
+		x = ax + (flowFactorX(point) - flowFactorX(p0)) * s,
+		y = ay + (flowFactorY(point) - flowFactorY(p0)) * s,
+		axis = axis,
+		growX = growX,
+		growY = growY,
+	}
+end
+
 function L.GrowthOffset(growth, i, size, spacing)
 	local idx = (tonumber(i) or 1) - 1
 	local s = idx * ((tonumber(size) or 0) + (tonumber(spacing) or 0))

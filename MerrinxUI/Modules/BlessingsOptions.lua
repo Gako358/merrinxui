@@ -63,11 +63,12 @@ local function classesGroup(module)
 		inline = true,
 		order = 7,
 		name = "Class assignments",
+		hidden = module.isDruid,
 		args = args,
 	}
 end
 
-local function overridesArgs(module)
+local function paladinOverridesArgs(module)
 	local args = {}
 	for i, member in ipairs(module:Roster()) do
 		args[member.key] = {
@@ -94,6 +95,43 @@ local function overridesArgs(module)
 		}
 	end
 	return args
+end
+
+local function druidOverridesArgs(module)
+	local args = {}
+	for i, member in ipairs(module:Roster()) do
+		args[member.key .. "_mark"] = {
+			type = "select",
+			order = i * 2 - 1,
+			name = member.name,
+			values = { default = "Default", never = "Never" },
+			get = function()
+				return module.db.char.druidNever[member.key] and "never" or "default"
+			end,
+			set = function(_, value)
+				module:SetMarkNever(member.key, value == "never")
+			end,
+		}
+		args[member.key .. "_thorns"] = {
+			type = "toggle",
+			order = i * 2,
+			name = "Thorns",
+			get = function()
+				return module.db.char.thorns[member.key] == true
+			end,
+			set = function(_, value)
+				module:SetThorns(member.key, value)
+			end,
+		}
+	end
+	return args
+end
+
+local function overridesArgs(module)
+	if module.isDruid then
+		return druidOverridesArgs(module)
+	end
+	return paladinOverridesArgs(module)
 end
 
 local function overridesGroup(module)
@@ -164,7 +202,7 @@ function Options.Build(module)
 	local options = {
 		type = "group",
 		name = "Blessings",
-		hidden = not module.isPaladin,
+		hidden = not module.supported,
 		args = {
 			enabled = {
 				type = "toggle",
@@ -176,7 +214,7 @@ function Options.Build(module)
 			useGreater = {
 				type = "toggle",
 				order = 2,
-				name = "Use Greater Blessings",
+				name = module.isDruid and "Use Gift of the Wild" or "Use Greater Blessings",
 				get = get("useGreater"),
 				set = set("useGreater"),
 			},
@@ -194,6 +232,7 @@ function Options.Build(module)
 				type = "toggle",
 				order = 4,
 				name = "Sync",
+				hidden = module.isDruid,
 				get = get("sync"),
 				set = set("sync"),
 			},
@@ -201,6 +240,7 @@ function Options.Build(module)
 				type = "toggle",
 				order = 5,
 				name = "Accept leader assignments",
+				hidden = module.isDruid,
 				get = get("acceptLeader"),
 				set = set("acceptLeader"),
 			},
@@ -216,6 +256,7 @@ function Options.Build(module)
 			peers = {
 				type = "description",
 				order = 9,
+				hidden = module.isDruid,
 				name = function()
 					return peersText(module)
 				end,

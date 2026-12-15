@@ -165,3 +165,170 @@ describe("BlessingsLogic", function()
 		assert.is_nil(L.Pick(members, opts))
 	end)
 end)
+
+describe("BlessingsLogic druid", function()
+	local L
+	local S, SG
+
+	before_each(function()
+		local ns = {}
+		assert(loadfile("MerrinxUI/Modules/BlessingsLogic.lua"))("MerrinxUI", ns)
+		L = ns.BlessingsLogic
+		S = { mark = 9885, thorns = 9910 }
+		SG = { mark = 9885, thorns = 9910, gift = 21850 }
+	end)
+
+	it("case 1: DruidSpells picks the highest known of each when gift reagents are stocked", function()
+		local isKnown = function()
+			return true
+		end
+		local reagentCount = function(itemID)
+			if itemID == 17026 then
+				return 1
+			end
+			return 0
+		end
+		assert.are.same({ mark = 9885, gift = 21850, thorns = 9910 }, L.DruidSpells(isKnown, true, reagentCount))
+	end)
+
+	it("case 2: DruidSpells drops gift when only the lower rank's reagent is in bags", function()
+		local isKnown = function()
+			return true
+		end
+		local reagentCount = function(itemID)
+			if itemID == 17021 then
+				return 1
+			end
+			return 0
+		end
+		assert.are.same({ mark = 9885, thorns = 9910 }, L.DruidSpells(isKnown, true, reagentCount))
+	end)
+
+	it("case 3: DruidSpells picks the only known rank of each, with no fallback for gift", function()
+		local isKnown = function(id)
+			return id == 1126 or id == 21849 or id == 467
+		end
+		local reagentCount = function(itemID)
+			if itemID == 17021 then
+				return 5
+			end
+			return 0
+		end
+		assert.are.same({ mark = 1126, gift = 21849, thorns = 467 }, L.DruidSpells(isKnown, true, reagentCount))
+	end)
+
+	it("case 4: DruidSpells has no gift field when useGift is false", function()
+		local isKnown = function()
+			return true
+		end
+		local reagentCount = function()
+			return 1
+		end
+		local spells = L.DruidSpells(isKnown, false, reagentCount)
+		assert.is_nil(spells.gift)
+		assert.are.same({ mark = 9885, thorns = 9910 }, spells)
+	end)
+
+	it("case 5: picks the solo player when mark is missing", function()
+		local members = { { unit = "player", key = "player", inRange = true, mark = 0 } }
+		local opts = { spells = S, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ unit = "player", spellID = 9885, kind = "mark", count = 1 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 6: Mark targets the neediest in-range member, out of range ones still count", function()
+		local members = {
+			{ unit = "raid1", key = "A", inRange = true, mark = 200 },
+			{ unit = "raid2", key = "B", inRange = true, mark = 0 },
+			{ unit = "raid3", key = "C", inRange = false, mark = 0 },
+		}
+		local opts = { spells = S, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ unit = "raid2", spellID = 9885, kind = "mark", count = 3 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 7: never excludes a member from Mark entirely", function()
+		local members = { { unit = "raid1", key = "A", inRange = true, mark = 0 } }
+		local opts = { spells = S, never = { A = true }, thorns = {}, threshold = 300 }
+		assert.is_nil(L.DruidPick(members, opts))
+	end)
+
+	it("case 8: Thorns targets an opted-in member when nobody needy is reachable for Mark", function()
+		local members = {
+			{ unit = "raid1", key = "A", inRange = false, mark = 0 },
+			{ unit = "raid2", key = "B", inRange = true, mark = 1000, thorns = 0 },
+		}
+		local opts = { spells = S, never = {}, thorns = { B = true }, threshold = 300 }
+		assert.are.same({ unit = "raid2", spellID = 9910, kind = "thorns", count = 2 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 9: Thorns threshold is capped below a higher Mark threshold", function()
+		local members = { { unit = "raid2", key = "B", inRange = true, mark = 1000, thorns = 400 } }
+		local opts = { spells = S, never = {}, thorns = { B = true }, threshold = 600 }
+		assert.is_nil(L.DruidPick(members, opts))
+
+		members[1].thorns = 250
+		assert.are.same({ unit = "raid2", spellID = 9910, kind = "thorns", count = 1 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 10: reports out of range when nobody needy is reachable", function()
+		local members = { { unit = "raid1", key = "A", inRange = false, mark = 0 } }
+		local opts = { spells = S, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ outOfRange = true, count = 1 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 11: Gift targets the neediest in-range member of the busiest qualifying subgroup", function()
+		local members = {
+			{ unit = "raid1", key = "A", subgroup = 1, inRange = true, mark = 0 },
+			{ unit = "raid2", key = "B", subgroup = 2, inRange = true, mark = 0 },
+			{ unit = "raid3", key = "C", subgroup = 2, inRange = true, mark = 100 },
+			{ unit = "raid4", key = "D", subgroup = 2, inRange = false, mark = 0 },
+		}
+		local opts = { spells = SG, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ unit = "raid2", spellID = 21850, kind = "gift", count = 4 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 12: Gift skips a subgroup with nobody reachable", function()
+		local members = {
+			{ unit = "raid1", key = "A", subgroup = 1, inRange = true, mark = 0 },
+			{ unit = "raid2", key = "B", subgroup = 2, inRange = false, mark = 0 },
+			{ unit = "raid3", key = "C", subgroup = 2, inRange = false, mark = 0 },
+		}
+		local opts = { spells = SG, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ unit = "raid1", spellID = 21850, kind = "gift", count = 3 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 13: Gift ties between qualifying subgroups go to the lowest subgroup number", function()
+		local members = {
+			{ unit = "raid1", key = "A", subgroup = 3, inRange = true, mark = 0 },
+			{ unit = "raid2", key = "B", subgroup = 1, inRange = true, mark = 0 },
+		}
+		local opts = { spells = SG, never = {}, thorns = {}, threshold = 300 }
+		assert.are.same({ unit = "raid2", spellID = 21850, kind = "gift", count = 2 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 14: Mark wins over an opted-in Thorns member when there is no gift", function()
+		local members = {
+			{ unit = "raid1", key = "A", inRange = true, mark = 0 },
+			{ unit = "raid2", key = "B", inRange = true, mark = 1000, thorns = 0 },
+		}
+		local opts = { spells = S, never = {}, thorns = { B = true }, threshold = 300 }
+		assert.are.same({ unit = "raid1", spellID = 9885, kind = "mark", count = 2 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 15: an unreadable mark of math.huge is never needy", function()
+		local members = { { unit = "raid1", key = "A", inRange = true, mark = math.huge } }
+		local opts = { spells = S, never = {}, thorns = {}, threshold = 300 }
+		assert.is_nil(L.DruidPick(members, opts))
+	end)
+
+	it("case 16: Thorns still targets a member that never excludes from Mark", function()
+		local members = { { unit = "raid1", key = "A", inRange = true, mark = 0, thorns = 0 } }
+		local opts = { spells = S, never = { A = true }, thorns = { A = true }, threshold = 300 }
+		assert.are.same({ unit = "raid1", spellID = 9910, kind = "thorns", count = 1 }, L.DruidPick(members, opts))
+	end)
+
+	it("case 17: no known spells means nothing is ever needy", function()
+		local members = { { unit = "raid1", key = "A", inRange = true, mark = 0, thorns = 0 } }
+		local opts = { spells = {}, never = {}, thorns = { A = true }, threshold = 300 }
+		assert.is_nil(L.DruidPick(members, opts))
+	end)
+end)
