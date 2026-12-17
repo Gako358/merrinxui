@@ -137,6 +137,8 @@ Modules\LibraryLogic.lua
 Modules\Library.lua
 Modules\TransportLogic.lua
 Modules\Transports.lua
+Modules\AuctionMailLogic.lua
+Modules\AuctionMail.lua
 Modules\PetTrainingLogic.lua
 Modules\PetTraining.lua
 Modules\InfoBarLogic.lua

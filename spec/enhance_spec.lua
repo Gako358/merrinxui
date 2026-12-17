@@ -72,6 +72,7 @@ describe("Enhance", function()
 	it("requests exactly the TABS names", function()
 		Enhance:GetOptions()
 		assert.are.same({
+			"AuctionMail",
 			"Blessings",
 			"BuffReminders",
 			"CastBars",

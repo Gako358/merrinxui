@@ -7,6 +7,7 @@ enabled on its own, and they all share one look and one options window.
 | Module         | What it does                                                         |
 |----------------+----------------------------------------------------------------------|
 | ActionBars     | Action bars with opacity, mouseover, combat hiding and a key toggle  |
+| AuctionMail    | Sound and popup when an auction is won, outbid, sold, expired or cancelled, plus a list of alts on this realm and faction that likely have auction mail, estimated from their last auction house visit (Enhance QoL tab) |
 | Blessings      | Paladin key binding that casts the next needed blessing (Greater when known) on you or your group, with per-class assignments, per-player overrides and PallyPower-compatible sync (Enhance QoL tab, paladins only, off by default) |
 | BuffReminders  | Shows your class buffs when they are missing or running low, tracks weapon enchants and supports snooze controls |
 | CastBars       | Player, target and focus cast bars, plus a swing timer               |
@@ -34,7 +35,7 @@ enabled on its own, and they all share one look and one options window.
 | Professions    | Recipe Book, where to train, profession prices and disenchant helpers in the profession window (off by default) |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
 | RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
-| Enhance        | Enhance QoL page with tabs sorted alphabetically: Blessings (paladins only), BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, InfoBar, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Enhance        | Enhance QoL page with tabs sorted alphabetically: AuctionMail, Blessings (paladins only), BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, InfoBar, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |
