@@ -5,13 +5,18 @@ local L = ns.AuctionMailLogic
 local AuctionMail = ns.addon:NewModule("AuctionMail", "AceEvent-3.0")
 
 local POPUP_KEY = "AuctionMail:outcomes"
+local POPUP_GROUP = "AuctionMail"
 local SWEEP_INTERVAL = 60
 local REQUERY_DELAY = 2
 local SOUND_GAP = 2
 local SORTS = {}
 
 local defaults = {
-	profile = { enabled = true, sound = "MerrinxUI Alert" },
+	profile = {
+		enabled = true,
+		sound = "MerrinxUI Alert",
+		position = { point = "TOP", x = 330, y = -160 },
+	},
 	factionrealm = { outcomes = {}, tracked = {} },
 }
 
@@ -32,6 +37,9 @@ function AuctionMail:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("AuctionMail", defaults)
 	self:SetEnabledState(self.db.profile.enabled)
 	self.ahOpen = false
+	self.anchor = ns.Popup:RegisterGroup(POPUP_GROUP, "Auction Mail", function()
+		return self.db.profile.position
+	end)
 end
 
 function AuctionMail:OnEnable()
@@ -65,6 +73,7 @@ function AuctionMail:OnDisable()
 end
 
 function AuctionMail:Refresh()
+	ns.Mover:Apply(self.anchor)
 	if self.db.profile.enabled then
 		if self:IsEnabled() then
 			self:StartTicker()
@@ -117,6 +126,7 @@ function AuctionMail:ShowPopup()
 		return
 	end
 	ns.Popup:Show(POPUP_KEY, {
+		group = POPUP_GROUP,
 		title = "Auction mail",
 		text = L.FormatPopup(store.outcomes, L.MAX_LINES),
 		buttons = { { text = "Dismiss" } },

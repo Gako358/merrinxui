@@ -43,16 +43,11 @@ function Popup:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("Popup", defaults)
 	self.shown = {}
 	self.order = {}
+	self.groups = {}
+	self.containers = {}
 
-	local container = CreateFrame("Frame", addonName .. "PopupContainer", UIParent)
-	container:SetSize(WIDTH, 1)
-	container:Hide()
-	self.container = container
-
-	ns.Mover:Register(container, "Popups", function()
+	self.container = self:CreateContainer(addonName .. "PopupContainer", "Popups", function()
 		return self.db.profile.position
-	end, function()
-		self:LayoutShown()
 	end)
 end
 
@@ -60,21 +55,48 @@ function Popup:OnEnable()
 	ns.Mover:Apply(self.container)
 end
 
+function Popup:CreateContainer(name, label, getPosition)
+	local container = CreateFrame("Frame", name, UIParent)
+	container:SetSize(WIDTH, 1)
+	container:Hide()
+	self.containers[#self.containers + 1] = container
+
+	ns.Mover:Register(container, label, getPosition, function()
+		self:LayoutShown()
+	end)
+	return container
+end
+
+-- Popups shown with spec.group = group stack in their own container, which
+-- can be dragged by any of its popups without unlocking frames.
+function Popup:RegisterGroup(group, label, getPosition)
+	local container = self.groups[group]
+	if not container then
+		container = self:CreateContainer(nil, label, getPosition)
+		self.groups[group] = container
+	end
+	ns.Mover:Apply(container)
+	return container
+end
+
 function Popup:LayoutShown()
-	local previous
+	local previous = {}
 	for _, key in ipairs(self.order) do
 		local entry = self.shown[key]
 		if entry and entry.visible then
+			local container = entry.container
 			entry.frame:ClearAllPoints()
-			if previous then
-				entry.frame:SetPoint("TOP", previous, "BOTTOM", 0, -GAP)
+			if previous[container] then
+				entry.frame:SetPoint("TOP", previous[container], "BOTTOM", 0, -GAP)
 			else
-				entry.frame:SetPoint("TOP", self.container, "TOP", 0, 0)
+				entry.frame:SetPoint("TOP", container, "TOP", 0, 0)
 			end
-			previous = entry.frame
+			previous[container] = entry.frame
 		end
 	end
-	self.container:SetShown(previous ~= nil)
+	for _, container in ipairs(self.containers) do
+		container:SetShown(previous[container] ~= nil)
+	end
 end
 
 local function createPopupFrame(parent)
@@ -184,11 +206,15 @@ function Popup:Show(key, spec)
 
 	local entry = self.shown[key]
 	if not entry then
-		entry = { frame = createPopupFrame(self.container), visible = false }
+		local container = self.groups[spec.group] or self.container
+		entry = { frame = createPopupFrame(container), container = container, visible = false }
 		self.shown[key] = entry
 		entry.frame.close:SetScript("OnClick", function()
 			self:Hide(key)
 		end)
+		if container ~= self.container then
+			ns.Mover:EnableDrag(container, entry.frame)
+		end
 	end
 
 	if entry.timer then
@@ -296,7 +322,9 @@ function Popup:GetDebugChecks()
 					Show = self.Show,
 					Hide = self.Hide,
 					IsShown = self.IsShown,
+					RegisterGroup = self.RegisterGroup,
 					MoverRegister = ns.Mover and ns.Mover.Register,
+					MoverEnableDrag = ns.Mover and ns.Mover.EnableDrag,
 					MediaSetFont = ns.Media and ns.Media.SetFont,
 				}) do
 					if type(fn) ~= "function" then
