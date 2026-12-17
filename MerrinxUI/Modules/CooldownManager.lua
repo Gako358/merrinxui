@@ -10,6 +10,8 @@ local Sounds = ns.CooldownManagerSounds
 
 local CooldownManager = ns.addon:NewModule("CooldownManager", "AceEvent-3.0")
 
+local RANGE_INTERVAL = 0.2
+
 local defaults = {
 	profile = {
 		enabled = false,
@@ -79,6 +81,17 @@ function CooldownManager:OnInitialize()
 	self.pendingResolve = false
 	self.pendingSync = false
 	self.flushScheduled = false
+	self.rangeStats = { off = 0, none = 0, ["in"] = 0, out = 0, secret = 0 }
+	self.rangeDriver = CreateFrame("Frame")
+	self.rangeDriver:Hide()
+	local rangeElapsed = 0
+	self.rangeDriver:SetScript("OnUpdate", function(_, dt)
+		rangeElapsed = rangeElapsed + dt
+		if rangeElapsed >= RANGE_INTERVAL then
+			rangeElapsed = 0
+			self:UpdateRanges()
+		end
+	end)
 	self.unitEvents = CreateFrame("Frame")
 	self.unitEvents:SetScript("OnEvent", function(_, event, unit, ...)
 		if unit ~= "player" then
@@ -122,11 +135,14 @@ function CooldownManager:OnEnable()
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", "RefreshEnchantBars")
 	self:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "OnGlowShow")
 	self:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "OnGlowHide")
+	self:RegisterEvent("PLAYER_TARGET_CHANGED", "UpdateRanges")
+	self:RegisterEvent("UPDATE_MOUSEOVER_UNIT", "UpdateRanges")
 	self:RegisterMessage("MERRINXUI_LOCK_CHANGED", "OnLockChanged")
 	self:RegisterMessage("MERRINXUI_MEDIA_CHANGED", "OnMediaChanged")
 	self.unitEvents:RegisterUnitEvent("UNIT_AURA", "player")
 	self.unitEvents:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
 	self.unitEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+	self.rangeDriver:Show()
 
 	self:Rebuild()
 end
@@ -135,6 +151,7 @@ function CooldownManager:OnDisable()
 	self:UnregisterAllEvents()
 	self:UnregisterAllMessages()
 	self.unitEvents:UnregisterAllEvents()
+	self.rangeDriver:Hide()
 	self.pendingUpdate = false
 	self.pendingResolve = false
 	self.pendingSync = false
@@ -913,6 +930,7 @@ function CooldownManager:UpdateCooldownBar(key)
 	for i, icon in ipairs(self.icons[key] or {}) do
 		if icon:IsShown() then
 			Icons.Update(icon, bar)
+			Icons.UpdateRange(icon, bar)
 			local resolved = self.resolved[key] and self.resolved[key][i]
 			Icons.SetGlow(icon, bar.procGlow and (Icons.IsOverlayed(resolved) or self:MatchesActiveGlow(resolved)))
 		end
@@ -922,6 +940,31 @@ end
 function CooldownManager:UpdateCooldownIcons()
 	for _, key in ipairs(self:BarKeys()) do
 		self:UpdateCooldownBar(key)
+	end
+end
+
+function CooldownManager:UpdateRanges()
+	if not self:IsEnabled() then
+		return
+	end
+	local stats = self.rangeStats
+	stats.off = 0
+	stats.none = 0
+	stats["in"] = 0
+	stats.out = 0
+	stats.secret = 0
+
+	for key, icons in pairs(self.icons) do
+		local bar = self:GetBar(key)
+		local root = self.roots[key]
+		if bar and bar.kind == "cooldown" and bar.enabled and bar.rangeTint and root and root:IsVisible() then
+			for _, icon in ipairs(icons) do
+				if icon:IsShown() then
+					local state = Icons.UpdateRange(icon, bar)
+					stats[state] = (stats[state] or 0) + 1
+				end
+			end
+		end
 	end
 end
 
@@ -1141,12 +1184,31 @@ function CooldownManager:GetDebugChecks()
 				check("UnregisterStateDriver", UnregisterStateDriver)
 				check("C_Timer.After", C_Timer and C_Timer.After)
 				check("C_Spell.GetSpellName", C_Spell and C_Spell.GetSpellName)
+				check("C_Spell.IsSpellInRange", C_Spell and C_Spell.IsSpellInRange)
 				check("Icons.Resolve", Icons and Icons.Resolve)
+				check("Icons.UpdateRange", Icons and Icons.UpdateRange)
 				check("Auras.Configure", Auras and Auras.Configure)
 				if #missing > 0 then
 					return "FAIL", unpack(missing, 1, #missing)
 				end
 				return "PASS"
+			end,
+		},
+		{
+			name = "range tint",
+			run = function(ctx)
+				if ctx.enabled == false then
+					return "SKIP", "module disabled"
+				end
+				local shown = self.rangeDriver:IsShown()
+				local expected = self:IsEnabled()
+				local stats = self.rangeStats
+				return (shown == expected) and "PASS" or "FAIL",
+					stats["in"],
+					stats.out,
+					stats.none,
+					stats.secret,
+					stats.off
 			end,
 		},
 		{

@@ -150,7 +150,10 @@ function NameplateLogic.TankLosing(challenger, threshold)
 	return type(challenger) == "number" and challenger >= threshold
 end
 
-function NameplateLogic.ThreatTextPercent(role, status, scaled, challenger)
+function NameplateLogic.ThreatTextPercent(role, status, scaled, challenger, shared)
+	if shared ~= true then
+		return nil
+	end
 	if role == "tank" and type(status) == "number" and status >= 2 then
 		return challenger
 	end

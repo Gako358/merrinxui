@@ -120,6 +120,14 @@ function Icons.Create(parent)
 	texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	icon.texture = texture
 
+	local rangeTint = icon:CreateTexture(nil, "ARTWORK", nil, 1)
+	rangeTint:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
+	rangeTint:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+	rangeTint:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	rangeTint:SetVertexColor(0.8, 0.1, 0.1)
+	rangeTint:SetAlpha(0)
+	icon.rangeTint = rangeTint
+
 	local cooldown = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
 	cooldown:SetAllPoints(icon)
 	cooldown:SetDrawEdge(false)
@@ -276,6 +284,8 @@ function Icons.Bind(icon, entry, resolved)
 	icon.texture:SetTexture((resolved and resolved.texture) or FALLBACK_TEXTURE)
 	icon.texture:SetDesaturated(false)
 	icon.texture:SetVertexColor(1, 1, 1)
+	icon.rangeTint:SetTexture((resolved and resolved.texture) or FALLBACK_TEXTURE)
+	icon.rangeTint:SetAlpha(0)
 	icon.count:SetText("")
 
 	icon.cooldown:Clear()
@@ -420,6 +430,42 @@ function Icons.Update(icon, bar)
 	return "unknown"
 end
 
+function Icons.UpdateRange(icon, bar)
+	local resolved = icon.resolved
+	if bar.rangeTint ~= true or type(resolved) ~= "table" or resolved.type ~= "spell" then
+		icon.rangeTint:SetAlpha(0)
+		return "off"
+	end
+
+	local token = resolved.name
+	if type(token) ~= "string" then
+		token = resolved.spellID
+	end
+	if type(token) ~= "string" and type(token) ~= "number" then
+		icon.rangeTint:SetAlpha(0)
+		return "off"
+	end
+
+	local moOk, mo = pcall(C_Spell.IsSpellInRange, token, "mouseover")
+	if not moOk then
+		mo = nil
+	end
+	local tgOk, tg = pcall(C_Spell.IsSpellInRange, token, "target")
+	if not tgOk then
+		tg = nil
+	end
+
+	local state, value = L.RangeState(mo, tg, issecretvalue)
+	if state == "secret" then
+		icon.rangeTint:SetAlphaFromBoolean(value, 0, 1)
+	elseif state == "out" then
+		icon.rangeTint:SetAlpha(1)
+	else
+		icon.rangeTint:SetAlpha(0)
+	end
+	return state
+end
+
 function Icons.MatchesSpell(resolved, spellID)
 	if type(resolved) ~= "table" or type(spellID) ~= "number" or issecretvalue(spellID) then
 		return false
@@ -481,11 +527,18 @@ ns.Debug:RegisterChecks("CooldownManager", function()
 				if type(C_Item) ~= "table" or type(C_Item.GetItemCooldown) ~= "function" then
 					table.insert(missing, "C_Item.GetItemCooldown")
 				end
+				if type(C_Spell) ~= "table" or type(C_Spell.IsSpellInRange) ~= "function" then
+					table.insert(missing, "C_Spell.IsSpellInRange")
+				end
 				local probe = Icons.Create(UIParent)
 				local hasDurationObject = type(probe.cooldown.SetCooldownFromDurationObject) == "function"
+				local hasAlphaFromBoolean = type(probe.rangeTint.SetAlphaFromBoolean) == "function"
 				probe:Hide()
 				if not hasDurationObject then
 					table.insert(missing, "Cooldown.SetCooldownFromDurationObject")
+				end
+				if not hasAlphaFromBoolean then
+					table.insert(missing, "Texture.SetAlphaFromBoolean")
 				end
 				if #missing > 0 then
 					return "FAIL", unpack(missing, 1, #missing)

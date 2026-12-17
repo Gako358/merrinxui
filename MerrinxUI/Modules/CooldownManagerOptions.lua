@@ -601,6 +601,22 @@ local function layoutGroup(module, key)
 					setField("desaturate", value)
 				end,
 			},
+			rangeTint = {
+				type = "toggle",
+				name = "Red when out of range",
+				desc = "Tints spell icons red when your mouseover unit, or else your target, is out of the spell's range.",
+				order = 13.5,
+				hidden = function()
+					local bar = barFor(module, key)
+					return bar and bar.kind ~= "cooldown"
+				end,
+				get = function()
+					return getField("rangeTint") == true
+				end,
+				set = function(_, value)
+					setField("rangeTint", value)
+				end,
+			},
 			procGlow = {
 				type = "toggle",
 				name = "Show proc glow",

@@ -241,17 +241,17 @@ describe("NameplateLogic", function()
 
 	describe("ThreatTextPercent", function()
 		it("shows the challenger for a tank at status 2 or above", function()
-			assert.are.equal(45, ns.NameplateLogic.ThreatTextPercent("tank", 3, 100, 45))
-			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("tank", 2, 100, nil))
+			assert.are.equal(45, ns.NameplateLogic.ThreatTextPercent("tank", 3, 100, 45, true))
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("tank", 2, 100, nil, true))
 		end)
 
 		it("falls back to scaled for a tank below status 2 or with no status", function()
-			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", 1, 64, nil))
-			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", nil, 64, nil))
+			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", 1, 64, nil, true))
+			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", nil, 64, nil, true))
 		end)
 
 		it("falls back to scaled for a dps, ignoring the challenger", function()
-			assert.are.equal(100, ns.NameplateLogic.ThreatTextPercent("dps", 3, 100, 82))
+			assert.are.equal(100, ns.NameplateLogic.ThreatTextPercent("dps", 3, 100, 82, true))
 		end)
 
 		it("passes a secret scaled value through untouched when not in the challenger branch", function()
@@ -272,9 +272,33 @@ describe("NameplateLogic", function()
 					error("concatenated a secret value")
 				end,
 			})
-			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("dps", 3, secret, 82))
-			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", 1, secret, nil))
-			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", nil, secret, nil))
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("dps", 3, secret, 82, true))
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", 1, secret, nil, true))
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", nil, secret, nil, true))
+		end)
+
+		it("is nil when solo without a pet", function()
+			local secret = setmetatable({}, {
+				__lt = function()
+					error("compared a secret value")
+				end,
+				__le = function()
+					error("compared a secret value")
+				end,
+				__eq = function()
+					error("compared a secret value")
+				end,
+				__add = function()
+					error("did arithmetic on a secret value")
+				end,
+				__concat = function()
+					error("concatenated a secret value")
+				end,
+			})
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("dps", 3, 100, 82, false))
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("tank", 3, 100, 45, nil))
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("tank", 1, 64, nil, false))
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("dps", 3, secret, 82, false))
 		end)
 	end)
 

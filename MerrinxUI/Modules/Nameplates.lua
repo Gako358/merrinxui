@@ -141,6 +141,10 @@ local function Plain(value)
 	return value
 end
 
+local function threatShared()
+	return IsInGroup() or Plain(UnitExists("pet")) == true
+end
+
 local reapplyingAlpha = false
 
 local function ZeroOwnedAlpha(unitFrame)
@@ -1219,7 +1223,7 @@ function Nameplates:ThreatTextValue(unit)
 	status = Plain(status)
 	local challenger = (role == "tank" and type(status) == "number" and status >= 2) and self:TankChallenger(unit)
 		or nil
-	return NameplateLogic.ThreatTextPercent(role, status, scaled, challenger)
+	return NameplateLogic.ThreatTextPercent(role, status, scaled, challenger, threatShared())
 end
 
 function Nameplates:ScheduleColorRefresh()
@@ -1257,7 +1261,7 @@ function Nameplates:ColorState(unit)
 	if profile.threatColors then
 		state.threat = Plain(UnitThreatSituation("player", unit))
 		state.threatRole = NameplateLogic.ThreatRole(profile.threatRole, Plain(UnitGroupRolesAssigned("player")))
-		state.threatShared = IsInGroup() or Plain(UnitExists("pet")) == true
+		state.threatShared = threatShared()
 		state.threatPalette = profile.tankThreatColors
 		if state.threatRole == "tank" and type(state.threat) == "number" and state.threat < 2 then
 			local mobTarget = unit .. "target"
@@ -2171,7 +2175,8 @@ function Nameplates:GetOptions()
 		type = "toggle",
 		name = "Threat percentage",
 		desc = "Your threat on the unit, inside the right end of the health bar, while you are on its threat list. "
-			.. "While tanking, shows the highest-threat group member or pet's threat as a percent of yours instead.",
+			.. "While tanking, shows the highest-threat group member or pet's threat as a percent of yours instead. "
+			.. "Hidden when you are solo without a pet.",
 		order = 63,
 	})
 	option("tankLosingThreshold", {

@@ -238,6 +238,60 @@ describe("CooldownManagerLogic", function()
 		end)
 	end)
 
+	describe("rangeTint", function()
+		it("is whitelisted and defaults true on every bar shape", function()
+			assert.is_true(L.BAR_FIELDS.rangeTint)
+			assert.is_true(L.SanitizeBar("cooldowns", {}).rangeTint)
+			assert.is_true(L.DefaultBar("cooldown", "X", 1).rangeTint)
+		end)
+
+		it("preserves an explicit false and resets a non-boolean to true", function()
+			assert.is_false(L.SanitizeBar("cooldowns", { rangeTint = false }).rangeTint)
+			assert.is_true(L.SanitizeBar("cooldowns", { rangeTint = "x" }).rangeTint)
+		end)
+	end)
+
+	describe("RangeState", function()
+		local secret = setmetatable({}, {
+			__lt = function()
+				error("compared a secret value")
+			end,
+			__le = function()
+				error("compared a secret value")
+			end,
+			__eq = function()
+				error("compared a secret value")
+			end,
+			__add = function()
+				error("did arithmetic on a secret value")
+			end,
+			__concat = function()
+				error("concatenated a secret value")
+			end,
+		})
+		local isSecret = function(v)
+			return v == secret
+		end
+
+		it("prefers mouseover whenever it is not nil, and matches the state table", function()
+			assert.are.same({ "none", nil }, { L.RangeState(nil, nil) })
+			assert.are.same({ "out", false }, { L.RangeState(nil, false) })
+			assert.are.same({ "in", true }, { L.RangeState(nil, true) })
+			assert.are.same({ "in", true }, { L.RangeState(true, false) })
+			assert.are.same({ "out", false }, { L.RangeState(false, true) })
+		end)
+
+		it("returns the secret state without comparing, adding or concatenating the value", function()
+			local state, value = L.RangeState(secret, false, isSecret)
+			assert.are.equal("secret", state)
+			assert.is_true(rawequal(value, secret))
+
+			state, value = L.RangeState(nil, secret, isSecret)
+			assert.are.equal("secret", state)
+			assert.is_true(rawequal(value, secret))
+		end)
+	end)
+
 	describe("enchants", function()
 		it("handles slot shown/labels and filter parsing", function()
 			local S = {}

@@ -35,6 +35,7 @@ L.BAR_FIELDS = {
 	showGCD = true,
 	desaturate = true,
 	procGlow = true,
+	rangeTint = true,
 	maxIcons = true,
 	onlyMine = true,
 }
@@ -64,6 +65,7 @@ L.DEFAULT_BARS = {
 		showGCD = false,
 		desaturate = true,
 		procGlow = true,
+		rangeTint = true,
 		maxIcons = 8,
 		onlyMine = false,
 		position = { point = "CENTER", x = 0, y = -200 },
@@ -83,6 +85,7 @@ L.DEFAULT_BARS = {
 		showGCD = false,
 		desaturate = true,
 		procGlow = true,
+		rangeTint = true,
 		maxIcons = 8,
 		onlyMine = false,
 		position = { point = "CENTER", x = 0, y = -248 },
@@ -102,6 +105,7 @@ L.DEFAULT_BARS = {
 		showGCD = false,
 		desaturate = true,
 		procGlow = true,
+		rangeTint = true,
 		maxIcons = 8,
 		onlyMine = false,
 		position = { point = "CENTER", x = 0, y = -150 },
@@ -121,6 +125,7 @@ L.DEFAULT_BARS = {
 		showGCD = false,
 		desaturate = true,
 		procGlow = true,
+		rangeTint = true,
 		maxIcons = 8,
 		onlyMine = false,
 		position = { point = "CENTER", x = 0, y = -100 },
@@ -306,6 +311,7 @@ function L.DefaultBar(kind, name, index)
 		showGCD = false,
 		desaturate = true,
 		procGlow = true,
+		rangeTint = true,
 		maxIcons = 8,
 		onlyMine = false,
 		position = defaultPosition(idx),
@@ -351,6 +357,7 @@ function L.SanitizeBar(key, bar)
 	bar.showGCD = boolOr(bar.showGCD, defaults.showGCD)
 	bar.desaturate = boolOr(bar.desaturate, defaults.desaturate)
 	bar.procGlow = boolOr(bar.procGlow, defaults.procGlow)
+	bar.rangeTint = boolOr(bar.rangeTint, defaults.rangeTint)
 	bar.maxIcons = roundedClamped(bar.maxIcons, L.RANGES.maxIcons, defaults.maxIcons)
 	bar.onlyMine = boolOr(bar.onlyMine, defaults.onlyMine)
 	bar.position = sanitizePosition(bar.position, defaults.position)
@@ -1470,6 +1477,26 @@ function L.CooldownState(info, isSecret)
 		return "cooling"
 	end
 	return "unknown"
+end
+
+function L.RangeState(mouseover, target, isSecret)
+	local r = target
+	if type(mouseover) ~= "nil" then
+		r = mouseover
+	end
+	if type(r) == "nil" then
+		return "none", nil
+	end
+	if isSecretValue(isSecret, r) then
+		return "secret", r
+	end
+	if r == true then
+		return "in", r
+	end
+	if r == false then
+		return "out", r
+	end
+	return "none", r
 end
 
 function L.ItemCooldownState(start, duration, enable, isSecret)
