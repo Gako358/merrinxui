@@ -528,6 +528,10 @@ function BuffReminders:SnoozeShown()
 	self:Update()
 end
 
+local function onFlashUpdate()
+	BuffReminders:UpdateFlash(GetTime())
+end
+
 function BuffReminders:UpdateFlash(now)
 	local pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(now * 5))
 	local flashing = false
@@ -539,12 +543,9 @@ function BuffReminders:UpdateFlash(now)
 			icon:SetAlpha(1)
 		end
 	end
-	if flashing then
-		self.frame:SetScript("OnUpdate", function()
-			self:UpdateFlash(GetTime())
-		end)
-	else
-		self.frame:SetScript("OnUpdate", nil)
+	if flashing ~= self.flashing then
+		self.flashing = flashing
+		self.frame:SetScript("OnUpdate", flashing and onFlashUpdate or nil)
 	end
 end
 

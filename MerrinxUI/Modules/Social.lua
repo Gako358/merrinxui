@@ -4,6 +4,13 @@ local L = ns.SocialLogic
 
 local Social = ns.addon:NewModule("Social", "AceEvent-3.0")
 
+-- Dispatches through Social[method] at call time, not a captured
+-- reference, so Performance:cover() wrapping/restoring the module table
+-- keeps reaching the current handler.
+local function OnAuraEvent(_, event, ...)
+	Social:UNIT_AURA(event, ...)
+end
+
 local defaults = {
 	profile = {
 		enabled = true,
@@ -155,6 +162,8 @@ function Social:OnInitialize()
 	self.lastThanksByCaster = {}
 	self.pendingThanks = {}
 	self.loadingAt = now()
+	self.auraEvents = CreateFrame("Frame")
+	self.auraEvents:SetScript("OnEvent", OnAuraEvent)
 	ns.addon:RegisterSlash("thanks", function()
 		self:PrintThanksLog()
 	end)
@@ -166,7 +175,11 @@ function Social:OnEnable()
 	self:RegisterEvent("CHAT_MSG_WHISPER", "OnWhisper")
 	self:RegisterEvent("CHAT_MSG_BN_WHISPER", "OnWhisper")
 	self:RegisterEvent("DUEL_REQUESTED")
-	self:RegisterEvent("UNIT_AURA")
+	self.auraEvents:RegisterUnitEvent("UNIT_AURA", "player")
+end
+
+function Social:OnDisable()
+	self.auraEvents:UnregisterAllEvents()
 end
 
 function Social:Refresh()

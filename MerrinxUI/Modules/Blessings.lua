@@ -633,7 +633,11 @@ function Blessings:Refresh()
 end
 
 function Blessings:GetTabOptions()
-	return ns.BlessingsOptions.Build(self)
+	if type(self.options) == "table" then
+		return self.options
+	end
+	self.options = ns.BlessingsOptions.Build(self)
+	return self.options
 end
 
 function Blessings:GetDebugChecks()

@@ -55,6 +55,10 @@ local function isMenuAvailable()
 	return type(MenuUtil) == "table" and type(MenuUtil.CreateContextMenu) == "function"
 end
 
+local function onFoldUpdate()
+	InfoBar:EvaluateFold(false)
+end
+
 function InfoBar:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("InfoBar", defaults)
 	self.db.profile.order = L.NormalizeOrder(self.db.profile.order, L.DEFAULT_ORDER)
@@ -80,6 +84,7 @@ function InfoBar:OnInitialize()
 	self.dragKey = nil
 	self.dragging = false
 	self.elementMap = nil
+	self.foldPolling = nil
 end
 
 function InfoBar:OnEnable()
@@ -157,9 +162,6 @@ function InfoBar:Build()
 		if button == "RightButton" then
 			self:OpenMenu(frame)
 		end
-	end)
-	frame:SetScript("OnUpdate", function()
-		self:EvaluateFold(false)
 	end)
 	self.frame = frame
 
@@ -517,6 +519,11 @@ end
 function InfoBar:EvaluateFold(force)
 	if not self:IsEnabled() or not self.frame then
 		return
+	end
+	local poll = not self.db.profile.pinned
+	if poll ~= self.foldPolling then
+		self.foldPolling = poll
+		self.frame:SetScript("OnUpdate", poll and onFoldUpdate or nil)
 	end
 	local hovering = self.hovering or ns.Mover:IsUnlocked()
 	local state = L.FoldState(self.db.profile.pinned, hovering, self.leftAt, GetTime(), self.db.profile.delay)

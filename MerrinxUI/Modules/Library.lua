@@ -54,6 +54,7 @@ function Library:OnInitialize()
 	self.db = ns.addon.db:RegisterNamespace("Library", defaults)
 	self:SetEnabledState(self.db.profile.enabled)
 	self.activeNearby = {}
+	self.bookWorld = {}
 end
 
 function Library:OnEnable()
@@ -139,15 +140,19 @@ function Library:CheckNearbyBooks()
 		return
 	end
 
-	local maps = mapAncestors(currentMap)
+	if self.ancestorsMap ~= currentMap then
+		self.ancestorsMap = currentMap
+		self.ancestors = mapAncestors(currentMap)
+	end
+	local maps = self.ancestors
 	for _, book in ipairs(data.BOOKS) do
 		local nearby = false
 		if
-			not self:IsQuestDone(book.questId)
-			and not self:IsSuppressed(book.itemId)
-			and maps[book.map]
+			maps[book.map]
 			and book.x
 			and book.y
+			and not self:IsQuestDone(book.questId)
+			and not self:IsSuppressed(book.itemId)
 		then
 			local p = C_Map.GetPlayerMapPosition(book.map, "player")
 			if p ~= nil then
@@ -156,11 +161,27 @@ function Library:CheckNearbyBooks()
 					local wx, wy, bx, by
 					if type(C_Map.GetWorldPosFromMapPos) == "function" and type(CreateVector2D) == "function" then
 						local pOk, _, pWorld = pcall(C_Map.GetWorldPosFromMapPos, book.map, p)
-						local bOk, _, bWorld =
-							pcall(C_Map.GetWorldPosFromMapPos, book.map, CreateVector2D(book.x / 100, book.y / 100))
-						if pOk and bOk then
-							wx, wy = vecXY(pWorld)
-							bx, by = vecXY(bWorld)
+						local cachedBook = self.bookWorld[book]
+						if cachedBook ~= nil then
+							if pOk then
+								wx, wy = vecXY(pWorld)
+								bx, by = cachedBook.x, cachedBook.y
+							end
+						else
+							local bOk, _, bWorld =
+								pcall(C_Map.GetWorldPosFromMapPos, book.map, CreateVector2D(book.x / 100, book.y / 100))
+							if pOk and bOk then
+								wx, wy = vecXY(pWorld)
+								bx, by = vecXY(bWorld)
+								if
+									type(bx) == "number"
+									and type(by) == "number"
+									and not issecretvalue(bx)
+									and not issecretvalue(by)
+								then
+									self.bookWorld[book] = { x = bx, y = by }
+								end
+							end
 						end
 					end
 

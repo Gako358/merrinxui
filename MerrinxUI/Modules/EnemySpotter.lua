@@ -943,7 +943,6 @@ function EnemySpotter:Redraw()
 
 	local profile = self.db.profile
 	local tab = profile.tab
-	local items = self:Items(tab)
 
 	local nearbyCount, kosNearby = 0, 0
 	for key in pairs(self.nearby) do
@@ -961,6 +960,23 @@ function EnemySpotter:Redraw()
 	end
 	self.frame:SetShown(visible)
 	self.lastNearby = nearbyCount
+
+	if not visible then
+		for i = 1, #self.rows do
+			self.rows[i].item = nil
+			self.rows[i].key = nil
+			self.rows[i]:Hide()
+		end
+		-- Items("nearby")/Items("kos") produce one row per self.nearby/self.killList
+		-- entry, so the count is known without building the item list.
+		local count = (tab == "kos") and self:KosCount() or nearbyCount
+		self.offset[tab] = L.ClampOffset(self.offset[tab] or 0, count, self:Capacity())
+		self.lastItems = count
+		self.lastShown = 0
+		return
+	end
+
+	local items = self:Items(tab)
 
 	local isKosTab = tab == "kos"
 	self.input:SetShown(isKosTab)

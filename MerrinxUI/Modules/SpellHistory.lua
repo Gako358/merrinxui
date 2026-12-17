@@ -11,6 +11,23 @@ local STOPPED = { 0.859, 0.255, 0.255 }
 
 local SpellHistory = ns.addon:NewModule("SpellHistory", "AceEvent-3.0")
 
+local SPELL_UNIT_EVENTS = {
+	"UNIT_SPELLCAST_START",
+	"UNIT_SPELLCAST_SUCCEEDED",
+	"UNIT_SPELLCAST_FAILED",
+	"UNIT_SPELLCAST_INTERRUPTED",
+	"UNIT_SPELLCAST_STOP",
+	"UNIT_SPELLCAST_CHANNEL_START",
+	"UNIT_SPELLCAST_CHANNEL_STOP",
+}
+
+-- Dispatches through SpellHistory[method] at call time, not a captured
+-- reference, so Performance:cover() wrapping/restoring the module table
+-- keeps reaching the current handler.
+local function OnSpellUnitEvent(_, event, ...)
+	SpellHistory:OnSpellEvent(event, ...)
+end
+
 local defaults = {
 	profile = {
 		enabled = false,
@@ -72,21 +89,15 @@ function SpellHistory:OnInitialize()
 	self.scroll = 0
 	self.combatEnd = 0
 	self.pushes = 0
+	self.spellEvents = CreateFrame("Frame")
+	self.spellEvents:SetScript("OnEvent", OnSpellUnitEvent)
 end
 
 function SpellHistory:OnEnable()
-	for _, event in ipairs({
-		"UNIT_SPELLCAST_SENT",
-		"UNIT_SPELLCAST_START",
-		"UNIT_SPELLCAST_SUCCEEDED",
-		"UNIT_SPELLCAST_FAILED",
-		"UNIT_SPELLCAST_FAILED_QUIET",
-		"UNIT_SPELLCAST_INTERRUPTED",
-		"UNIT_SPELLCAST_STOP",
-		"UNIT_SPELLCAST_CHANNEL_START",
-		"UNIT_SPELLCAST_CHANNEL_STOP",
-	}) do
-		self:RegisterEvent(event, "OnSpellEvent")
+	self:RegisterEvent("UNIT_SPELLCAST_SENT", "OnSpellEvent")
+	self:RegisterEvent("UNIT_SPELLCAST_FAILED_QUIET", "OnSpellEvent")
+	for _, event in ipairs(SPELL_UNIT_EVENTS) do
+		self.spellEvents:RegisterUnitEvent(event, "player")
 	end
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombat")
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", "OnCombat")
@@ -104,6 +115,7 @@ function SpellHistory:OnEnable()
 end
 
 function SpellHistory:OnDisable()
+	self.spellEvents:UnregisterAllEvents()
 	if self.fadeTicker then
 		self.fadeTicker:Cancel()
 		self.fadeTicker = nil

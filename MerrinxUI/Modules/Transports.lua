@@ -196,7 +196,7 @@ function Transports:StopWorldPos(ri, si, stop)
 	return x, y
 end
 
-function Transports:StopDistance(ri, si)
+function Transports:StopDistance(ri, si, positions)
 	local route = ns.TransportData.ROUTES[ri]
 	local stop = route and route.stops[si]
 	if stop == nil then
@@ -205,14 +205,28 @@ function Transports:StopDistance(ri, si)
 	if type(C_Map) ~= "table" or type(C_Map.GetPlayerMapPosition) ~= "function" then
 		return nil
 	end
-	local ok, p = pcall(C_Map.GetPlayerMapPosition, stop.map, "player")
-	if not ok or type(p) ~= "table" then
-		return nil
+
+	local wx, wy
+	local cached = positions and positions[stop.map]
+	if cached ~= nil then
+		if cached == false then
+			return nil
+		end
+		wx, wy = cached.x, cached.y
+	else
+		local ok, p = pcall(C_Map.GetPlayerMapPosition, stop.map, "player")
+		if ok and type(p) == "table" then
+			local _, sx, sy = self:WorldPos(stop.map, p)
+			wx, wy = sx, sy
+		end
+		if positions ~= nil then
+			positions[stop.map] = (wx ~= nil) and { x = wx, y = wy } or false
+		end
+		if wx == nil then
+			return nil
+		end
 	end
-	local _, wx, wy = self:WorldPos(stop.map, p)
-	if wx == nil then
-		return nil
-	end
+
 	local bx, by = self:StopWorldPos(ri, si, stop)
 	if bx == nil then
 		return nil
@@ -220,9 +234,9 @@ function Transports:StopDistance(ri, si)
 	return ns.TransportLogic.Distance(wx, wy, bx, by)
 end
 
-function Transports:Near(radius)
+function Transports:Near(radius, positions)
 	return ns.TransportLogic.StopsWithin(ns.TransportData.ROUTES, function(ri, si)
-		return self:StopDistance(ri, si)
+		return self:StopDistance(ri, si, positions)
 	end, radius)
 end
 
@@ -248,7 +262,8 @@ function Transports:Tick()
 		or (type(IsSwimming) == "function" and IsSwimming() == true)
 		or (type(IsFlying) == "function" and IsFlying() == true)
 
-	local docks = self:Near(ns.TransportLogic.DOCK_RADIUS)
+	local positions = {}
+	local docks = self:Near(ns.TransportLogic.DOCK_RADIUS, positions)
 	self.lastSample = { t = now, continent = continent, x = x, y = y, still = still, blocked = blocked, docks = docks }
 
 	local event = ns.TransportLogic.Step(self.state, self.lastSample, routes)
@@ -260,14 +275,14 @@ function Transports:Tick()
 	end
 	ns.TransportLogic.Prune(store, now)
 
-	self:Render()
-	self:CheckAlerts(now)
+	self:Render(positions)
+	self:CheckAlerts(now, positions)
 end
 
-function Transports:CheckAlerts(now)
+function Transports:CheckAlerts(now, positions)
 	local routes = ns.TransportData.ROUTES
 	local store = self:Store()
-	local near = self:Near(self.db.profile.nearRadius)
+	local near = self:Near(self.db.profile.nearRadius, positions)
 	local lead = self.db.profile.soundLead
 
 	local seen = {}
@@ -425,7 +440,7 @@ function Transports:SetRows(rows, aboard)
 	self.frame:SetSize(p.width, top - ROW_GAP + PAD)
 end
 
-function Transports:Rows()
+function Transports:Rows(positions)
 	local routes = ns.TransportData.ROUTES
 	local store = self:Store()
 	local now = self:Now()
@@ -434,11 +449,15 @@ function Transports:Rows()
 		return ns.TransportLogic.AboardRows(routes, store, self.state, now), true
 	end
 
-	local near = self:Near(self.db.profile.nearRadius)
+	local near = self:Near(self.db.profile.nearRadius, positions)
 	return ns.TransportLogic.DockRows(routes, store, near, now), false
 end
 
-function Transports:Render()
+function Transports:Render(positions)
+	if type(positions) ~= "table" then
+		positions = nil
+	end
+
 	if not self:IsEnabled() then
 		self.frame:Hide()
 		return
@@ -450,7 +469,7 @@ function Transports:Render()
 		return
 	end
 
-	local rows, aboard = self:Rows()
+	local rows, aboard = self:Rows(positions)
 	if #rows == 0 then
 		self.frame:Hide()
 		return

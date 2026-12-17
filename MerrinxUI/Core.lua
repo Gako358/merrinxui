@@ -54,7 +54,7 @@ function MerrinxUI:OnInitialize()
 	self:RegisterChatCommand("merrinxui", "SlashCommand")
 end
 
-function MerrinxUI:OnEnable()
+local function buildOptionsTree(self, modules)
 	local root = {
 		type = "group",
 		name = "MerrinxUI",
@@ -76,13 +76,35 @@ function MerrinxUI:OnEnable()
 	}
 	root.args.profiles.order = -1
 
+	for name, module in pairs(modules) do
+		root.args[name] = module:GetOptions()
+	end
+
+	return root
+end
+
+function MerrinxUI:OnEnable()
+	local modules = {}
 	for name, module in self:IterateModules() do
 		if module.GetOptions then
-			root.args[name] = module:GetOptions()
+			modules[name] = module
 		end
 	end
 
-	LibStub("AceConfig-3.0"):RegisterOptionsTable("MerrinxUI", root)
+	local blessings = self:GetModule("Blessings", true)
+	if blessings then
+		blessings:GetTabOptions()
+	end
+
+	local cache
+	LibStub("AceConfig-3.0"):RegisterOptionsTable("MerrinxUI", function()
+		if cache then
+			return cache
+		end
+		local root = buildOptionsTree(self, modules)
+		cache = root
+		return cache
+	end)
 end
 
 function MerrinxUI:RefreshModules()

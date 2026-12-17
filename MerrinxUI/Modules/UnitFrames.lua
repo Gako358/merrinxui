@@ -24,6 +24,45 @@ local buffButtonUnits = setmetatable({}, { __mode = "k" })
 
 local UnitFrames = ns.addon:NewModule("UnitFrames", "AceEvent-3.0")
 
+local UNIT_EVENT_UNITS = { "player", "pet", "target", "focus" }
+
+local COMMON_UNIT_EVENTS = {
+	UNIT_HEALTH = "OnUnitEvent",
+	UNIT_MAXHEALTH = "OnUnitEvent",
+	UNIT_POWER_UPDATE = "OnUnitEvent",
+	UNIT_POWER_FREQUENT = "OnUnitEvent",
+	UNIT_MAXPOWER = "OnUnitEvent",
+	UNIT_DISPLAYPOWER = "OnUnitEvent",
+	UNIT_NAME_UPDATE = "OnUnitEvent",
+	UNIT_FACTION = "OnUnitEvent",
+}
+
+local PLAYER_ONLY_UNIT_EVENTS = {
+	UNIT_HEAL_PREDICTION = "OnPredictionEvent",
+	UNIT_ABSORB_AMOUNT_CHANGED = "OnPredictionEvent",
+	UNIT_SPELLCAST_START = "OnCastStart",
+	UNIT_SPELLCAST_STOP = "OnCastEnd",
+	UNIT_SPELLCAST_FAILED = "OnCastEnd",
+	UNIT_SPELLCAST_INTERRUPTED = "OnCastEnd",
+	UNIT_SPELLCAST_SUCCEEDED = "OnCastEnd",
+}
+
+local AURA_UNIT_EVENTS = {
+	UNIT_AURA = "OnUnitAura",
+}
+
+local AURA_UNIT_EVENT_UNITS = { "target", "focus" }
+
+-- Dispatches through UnitFrames[method] at call time, not a captured
+-- reference, so Performance:cover() wrapping/restoring the module table
+-- keeps reaching the current handler.
+local function OnUnitFrameEvent(_, event, unit, ...)
+	local method = COMMON_UNIT_EVENTS[event] or PLAYER_ONLY_UNIT_EVENTS[event] or AURA_UNIT_EVENTS[event]
+	if method then
+		UnitFrames[method](UnitFrames, event, unit, ...)
+	end
+end
+
 local function unitDefaults(enabled, width, height, powerHeight, x, y)
 	return {
 		enabled = enabled,
@@ -87,6 +126,12 @@ function UnitFrames:OnInitialize()
 	self.buffContainerError = nil
 	local _, class = UnitClass("player")
 	self.class = class
+	self.unitEventFrames = {}
+	for _, unit in ipairs(UNIT_EVENT_UNITS) do
+		local frame = CreateFrame("Frame")
+		frame:SetScript("OnEvent", OnUnitFrameEvent)
+		self.unitEventFrames[unit] = frame
+	end
 end
 
 function UnitFrames:OnEnable()
@@ -96,30 +141,21 @@ function UnitFrames:OnEnable()
 		self:Layout()
 		self:UpdateAll()
 	end)
-	for _, event in ipairs({
-		"UNIT_HEALTH",
-		"UNIT_MAXHEALTH",
-		"UNIT_POWER_UPDATE",
-		"UNIT_POWER_FREQUENT",
-		"UNIT_MAXPOWER",
-		"UNIT_DISPLAYPOWER",
-		"UNIT_NAME_UPDATE",
-		"UNIT_FACTION",
-		"PLAYER_FLAGS_CHANGED",
-	}) do
-		self:RegisterEvent(event, "OnUnitEvent")
+	self:RegisterEvent("PLAYER_FLAGS_CHANGED", "OnUnitEvent")
+	for _, unit in ipairs(UNIT_EVENT_UNITS) do
+		local frame = self.unitEventFrames[unit]
+		for event in pairs(COMMON_UNIT_EVENTS) do
+			frame:RegisterUnitEvent(event, unit)
+		end
 	end
-	self:RegisterEvent("UNIT_HEAL_PREDICTION", "OnPredictionEvent")
-	self:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED", "OnPredictionEvent")
-	self:RegisterEvent("UNIT_AURA", "OnUnitAura")
-	self:RegisterEvent("UNIT_SPELLCAST_START", "OnCastStart")
-	for _, event in ipairs({
-		"UNIT_SPELLCAST_STOP",
-		"UNIT_SPELLCAST_FAILED",
-		"UNIT_SPELLCAST_INTERRUPTED",
-		"UNIT_SPELLCAST_SUCCEEDED",
-	}) do
-		self:RegisterEvent(event, "OnCastEnd")
+	local playerFrame = self.unitEventFrames.player
+	for event in pairs(PLAYER_ONLY_UNIT_EVENTS) do
+		playerFrame:RegisterUnitEvent(event, "player")
+	end
+	for _, unit in ipairs(AURA_UNIT_EVENT_UNITS) do
+		for event in pairs(AURA_UNIT_EVENTS) do
+			self.unitEventFrames[unit]:RegisterUnitEvent(event, unit)
+		end
 	end
 	self:RegisterEvent("PLAYER_TARGET_CHANGED", "UpdateAll")
 	self:RegisterEvent("PLAYER_FOCUS_CHANGED", "UpdateAll")
@@ -139,6 +175,9 @@ function UnitFrames:OnDisable()
 	if self.poller then
 		self.poller:Cancel()
 		self.poller = nil
+	end
+	for _, frame in pairs(self.unitEventFrames) do
+		frame:UnregisterAllEvents()
 	end
 	ns.Combat:Run("UnitFrames:Disable", function()
 		for unit, frame in pairs(self.frames) do
