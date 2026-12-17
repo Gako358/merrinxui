@@ -8,6 +8,7 @@ local COLORS = {
 	neutral = { 0.81, 0.72, 0.19 },
 	friendly = { 0.314, 0.8, 0.408 },
 	tapped = { 0.5, 0.5, 0.5 },
+	tankAggro = { 0.2, 0.75, 0.3 },
 	tankLosingAggro = { 0.81, 0.72, 0.19 },
 	tankNoAggro = { 1, 0.22, 0.17 },
 	offTankAggro = { 0.188, 0.761, 0.812 },
@@ -15,6 +16,21 @@ local COLORS = {
 	dpsNearAggro = { 0.81, 0.72, 0.19 },
 }
 NameplateLogic.COLORS = COLORS
+
+NameplateLogic.TANK_COLOR_KEYS = { "tankAggro", "tankLosingAggro", "tankNoAggro" }
+local TANK_COLOR_KEY_SET = {}
+for _, key in ipairs(NameplateLogic.TANK_COLOR_KEYS) do
+	TANK_COLOR_KEY_SET[key] = true
+end
+
+function NameplateLogic.TankColorDefaults()
+	local defaults = {}
+	for _, key in ipairs(NameplateLogic.TANK_COLOR_KEYS) do
+		local color = COLORS[key]
+		defaults[key] = { r = color[1], g = color[2], b = color[3] }
+	end
+	return defaults
+end
 
 local DARKEN_FACTOR = 0.6
 
@@ -25,14 +41,14 @@ function NameplateLogic.ThreatRole(setting, assignedRole)
 	return assignedRole == "TANK" and "tank" or "dps"
 end
 
--- status is UnitThreatSituation's 0-3; a tank holding aggro gets no override so the mob keeps its normal colour
-function NameplateLogic.ThreatColorKey(role, status, shared, offTank)
+-- status is UnitThreatSituation's 0-3
+function NameplateLogic.ThreatColorKey(role, status, shared, offTank, losing)
 	if type(status) ~= "number" then
 		return nil
 	end
 	if role == "tank" then
 		if status >= 3 then
-			return nil
+			return losing and "tankLosingAggro" or "tankAggro"
 		elseif status >= 2 then
 			return "tankLosingAggro"
 		end
@@ -58,8 +74,19 @@ function NameplateLogic.PlateColor(state, classColors)
 		return rgb(COLORS.tapped)
 	end
 
-	local threatKey = NameplateLogic.ThreatColorKey(state.threatRole, state.threat, state.threatShared, state.offTank)
+	local threatKey = NameplateLogic.ThreatColorKey(
+		state.threatRole,
+		state.threat,
+		state.threatShared,
+		state.offTank,
+		state.tankLosing
+	)
 	if threatKey then
+		local palette = state.threatPalette
+		local entry = palette and TANK_COLOR_KEY_SET[threatKey] and palette[threatKey]
+		if entry then
+			return entry.r, entry.g, entry.b
+		end
 		return rgb(COLORS[threatKey])
 	end
 
@@ -80,6 +107,54 @@ function NameplateLogic.PlateColor(state, classColors)
 		return r * DARKEN_FACTOR, g * DARKEN_FACTOR, b * DARKEN_FACTOR
 	end
 	return r, g, b
+end
+
+function NameplateLogic.GroupThreatUnits(inRaid, count)
+	local units = {}
+	if inRaid and count >= 1 then
+		for i = 1, count do
+			units[#units + 1] = "raid" .. i
+		end
+		for i = 1, count do
+			units[#units + 1] = "raidpet" .. i
+		end
+	elseif not inRaid and count >= 2 then
+		for i = 1, count - 1 do
+			units[#units + 1] = "party" .. i
+		end
+		for i = 1, count - 1 do
+			units[#units + 1] = "partypet" .. i
+		end
+	end
+	units[#units + 1] = "pet"
+	return units
+end
+
+function NameplateLogic.TankChallenger(units, mob, detail, isSecret)
+	local challenger = nil
+	for _, unit in ipairs(units) do
+		local isTanking, _, _, raw = detail(unit, mob)
+		if isSecret(isTanking) or isSecret(raw) then
+			return nil, true
+		end
+		if isTanking ~= true and type(raw) == "number" then
+			if challenger == nil or raw > challenger then
+				challenger = raw
+			end
+		end
+	end
+	return challenger, false
+end
+
+function NameplateLogic.TankLosing(challenger, threshold)
+	return type(challenger) == "number" and challenger >= threshold
+end
+
+function NameplateLogic.ThreatTextPercent(role, status, scaled, challenger)
+	if role == "tank" and type(status) == "number" and status >= 2 then
+		return challenger
+	end
+	return scaled
 end
 
 local CLASSIFICATION_ATLAS = {

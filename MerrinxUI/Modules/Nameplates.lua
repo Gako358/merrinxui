@@ -57,6 +57,8 @@ local defaults = {
 		threatColors = true,
 		threatRole = "auto",
 		threatText = true,
+		tankLosingThreshold = 80,
+		tankThreatColors = NameplateLogic.TankColorDefaults(),
 		comboPoints = true,
 	},
 }
@@ -179,6 +181,10 @@ function Nameplates:OnInitialize()
 	self.debuffContainersInCombat = 0
 	self.debuffResizePending = false
 	self.threatEvents = { UNIT_THREAT_LIST_UPDATE = 0, UNIT_THREAT_SITUATION_UPDATE = 0, styled = 0 }
+	self.threatUnits = nil
+	self.threatUnitsInRaid = nil
+	self.threatUnitsCount = nil
+	self.colorRefreshPending = false
 
 	self.comboClass = NameplateLogic.UsesComboPoints(select(2, UnitClass("player")))
 	self.comboEvents = CreateFrame("Frame")
@@ -386,7 +392,7 @@ function Nameplates:OnUnitThreat(event, unit)
 		self:UpdateColor(unit, frame)
 		self:UpdateThreat(unit, frame)
 	else
-		self:OnColorContextChanged()
+		self:ScheduleColorRefresh()
 	end
 end
 
@@ -1191,6 +1197,44 @@ function Nameplates:UpdateLevel(unit, frame)
 	frame.levelText:SetText(NameplateLogic.LevelText(level, classification))
 end
 
+function Nameplates:ThreatUnits()
+	local inRaid = IsInRaid() == true
+	local count = GetNumGroupMembers() or 0
+	if self.threatUnits == nil or self.threatUnitsInRaid ~= inRaid or self.threatUnitsCount ~= count then
+		self.threatUnits = NameplateLogic.GroupThreatUnits(inRaid, count)
+		self.threatUnitsInRaid = inRaid
+		self.threatUnitsCount = count
+	end
+	return self.threatUnits
+end
+
+function Nameplates:TankChallenger(unit)
+	return NameplateLogic.TankChallenger(self:ThreatUnits(), unit, UnitDetailedThreatSituation, issecretvalue)
+end
+
+function Nameplates:ThreatTextValue(unit)
+	local profile = self.db.profile
+	local role = NameplateLogic.ThreatRole(profile.threatRole, Plain(UnitGroupRolesAssigned("player")))
+	local _, status, scaled = UnitDetailedThreatSituation("player", unit)
+	status = Plain(status)
+	local challenger = (role == "tank" and type(status) == "number" and status >= 2) and self:TankChallenger(unit)
+		or nil
+	return NameplateLogic.ThreatTextPercent(role, status, scaled, challenger)
+end
+
+function Nameplates:ScheduleColorRefresh()
+	if self.colorRefreshPending then
+		return
+	end
+	self.colorRefreshPending = true
+	C_Timer.After(0, function()
+		self.colorRefreshPending = false
+		if self:IsEnabled() then
+			self:OnColorContextChanged()
+		end
+	end)
+end
+
 local colorState = {}
 
 -- the returned table is reused by every call
@@ -1207,16 +1251,22 @@ function Nameplates:ColorState(unit)
 	state.threatRole = nil
 	state.threatShared = nil
 	state.offTank = nil
+	state.tankLosing = nil
+	state.threatPalette = nil
 
 	if profile.threatColors then
 		state.threat = Plain(UnitThreatSituation("player", unit))
 		state.threatRole = NameplateLogic.ThreatRole(profile.threatRole, Plain(UnitGroupRolesAssigned("player")))
 		state.threatShared = IsInGroup() or Plain(UnitExists("pet")) == true
+		state.threatPalette = profile.tankThreatColors
 		if state.threatRole == "tank" and type(state.threat) == "number" and state.threat < 2 then
 			local mobTarget = unit .. "target"
 			state.offTank = Plain(UnitExists(mobTarget)) == true
 				and Plain(UnitIsUnit(mobTarget, "player")) == false
 				and Plain(UnitGroupRolesAssigned(mobTarget)) == "TANK"
+		end
+		if state.threatRole == "tank" and state.threat == 3 then
+			state.tankLosing = NameplateLogic.TankLosing((self:TankChallenger(unit)), profile.tankLosingThreshold)
 		end
 	end
 	return state
@@ -1290,19 +1340,19 @@ function Nameplates:UpdateMarkers(unit, frame)
 	end
 end
 
--- scaledPercentage is nil while the player is not on the unit's threat list
+-- tanking shows the highest-threat group member/pet (excluding the tank) as a percent of the tank's own threat
 function Nameplates:UpdateThreat(unit, frame)
 	local text = frame.threatText
 	if not self.db.profile.threatText then
 		text:Hide()
 		return
 	end
-	local _, _, percent = UnitDetailedThreatSituation("player", unit)
-	if type(percent) ~= "number" then
+	local value = self:ThreatTextValue(unit)
+	if type(value) ~= "number" then
 		text:Hide()
 		return
 	end
-	text:SetText(NameplateLogic.FormatValue("percent", nil, percent))
+	text:SetText(NameplateLogic.FormatValue("percent", nil, value))
 	text:Show()
 end
 
@@ -1547,6 +1597,12 @@ function Nameplates:OnInterruptibleChanged(_, unit)
 		self:ApplyShield(frame, notInterruptible)
 	end
 end
+
+local TANK_COLOR_LABELS = {
+	tankAggro = "have aggro",
+	tankLosingAggro = "losing aggro",
+	tankNoAggro = "no aggro",
+}
 
 function Nameplates:GetOptions()
 	local options = {
@@ -2107,14 +2163,45 @@ function Nameplates:GetOptions()
 			tank = "Tank",
 			dps = "Damage or healer",
 		},
-		disabled = isOff("threatColors"),
+		disabled = function()
+			return not (self.db.profile.threatColors or self.db.profile.threatText)
+		end,
 	})
 	option("threatText", {
 		type = "toggle",
 		name = "Threat percentage",
-		desc = "Your threat on the unit, inside the right end of the health bar, while you are on its threat list.",
+		desc = "Your threat on the unit, inside the right end of the health bar, while you are on its threat list. "
+			.. "While tanking, shows the highest-threat group member or pet's threat as a percent of yours instead.",
 		order = 63,
 	})
+	option("tankLosingThreshold", {
+		type = "range",
+		name = "Tank: losing aggro at (%)",
+		order = 64,
+		min = 50,
+		max = 100,
+		step = 5,
+		disabled = isOff("threatColors"),
+	})
+
+	for i, key in ipairs(NameplateLogic.TANK_COLOR_KEYS) do
+		options.args["tankColor" .. key] = {
+			type = "color",
+			name = "Tank: " .. TANK_COLOR_LABELS[key] .. " colour",
+			hasAlpha = false,
+			order = 64 + i,
+			disabled = isOff("threatColors"),
+			get = function()
+				local c = self.db.profile.tankThreatColors[key]
+				return c.r, c.g, c.b
+			end,
+			set = function(_, r, g, b)
+				local c = self.db.profile.tankThreatColors[key]
+				c.r, c.g, c.b = r, g, b
+				self:Refresh()
+			end,
+		}
+	end
 
 	ns.EnemyCooldowns:AddOptions(options.args)
 
@@ -2390,7 +2477,8 @@ function Nameplates:GetDebugChecks()
 					state.inCombat,
 					state.threat,
 					state.threatRole,
-					state.threatShared
+					state.threatShared,
+					state.tankLosing
 			end,
 		},
 		{
@@ -2449,16 +2537,17 @@ function Nameplates:GetDebugChecks()
 					return "SKIP", "target not styled"
 				end
 
-				local _, status, percent = UnitDetailedThreatSituation("player", "target")
-				local expected = self.db.profile.threatText and type(percent) == "number"
+				local value = self:ThreatTextValue("target")
+				local challenger, secret = self:TankChallenger("target")
+				local expected = self.db.profile.threatText and type(value) == "number"
 				local shown = frame.threatText:IsShown() == true
 				local ok = shown == expected
 				local text = frame.threatText:GetText()
-				if issecretvalue(percent) or issecretvalue(text) then
-					return ok and "INFO" or "FAIL", shown, "secret"
+				if issecretvalue(value) or issecretvalue(text) then
+					return ok and "INFO" or "FAIL", shown, "secret", challenger, secret
 				end
 				if shown then
-					ok = ok and text == NameplateLogic.FormatValue("percent", nil, percent)
+					ok = ok and text == NameplateLogic.FormatValue("percent", nil, value)
 				end
 
 				local ptOk, p, relTo, rp, x, y = readPoint(frame.threatText)
@@ -2472,7 +2561,7 @@ function Nameplates:GetDebugChecks()
 						and math.abs(x + THREAT_GAP) <= 0.5
 						and math.abs(y) <= 0.5
 				end
-				return ok and "PASS" or "FAIL", shown, text, percent, Plain(status)
+				return ok and "PASS" or "FAIL", shown, text, value, challenger, secret
 			end,
 		},
 		{

@@ -91,9 +91,53 @@ describe("NameplateLogic", function()
 			assert.are.same({ 1, 0.22, 0.17 }, color({ reaction = 4, threatRole = "tank", threat = 0 }))
 		end)
 
-		it("keeps the normal colour when threat gives no override", function()
-			assert.are.same(HOSTILE, color({ reaction = 2, inCombat = true, threatRole = "tank", threat = 3 }))
+		it("colours a tank holding aggro at status 3 green, unlike dps which gets no override", function()
+			assert.are.same(
+				{ 0.2, 0.75, 0.3 },
+				color({ reaction = 2, inCombat = true, threatRole = "tank", threat = 3 })
+			)
 			assert.are.same(HOSTILE, color({ reaction = 2, inCombat = true, threatRole = "dps", threat = 3 }))
+		end)
+
+		it("turns yellow when the tank is losing aggro at status 3", function()
+			assert.are.same({ 0.81, 0.72, 0.19 }, color({ threatRole = "tank", threat = 3, tankLosing = true }))
+		end)
+
+		it("overrides each tank colour key from the palette", function()
+			local palette = {
+				tankAggro = { r = 0, g = 0, b = 1 },
+				tankLosingAggro = { r = 1, g = 0, b = 1 },
+				tankNoAggro = { r = 0, g = 1, b = 0 },
+			}
+			assert.are.same({ 0, 0, 1 }, color({ threatRole = "tank", threat = 3, threatPalette = palette }))
+			assert.are.same(
+				{ 1, 0, 1 },
+				color({ threatRole = "tank", threat = 3, tankLosing = true, threatPalette = palette })
+			)
+			assert.are.same({ 0, 1, 0 }, color({ threatRole = "tank", threat = 1, threatPalette = palette }))
+		end)
+
+		it("falls back to COLORS when the palette is missing an entry", function()
+			assert.are.same(
+				{ 0.2, 0.75, 0.3 },
+				color({ threatRole = "tank", threat = 3, threatPalette = { tankNoAggro = { r = 0, g = 1, b = 0 } } })
+			)
+		end)
+
+		it("ignores the palette for dps and off-tank keys", function()
+			local palette = { dpsHasAggro = { r = 0, g = 0, b = 0 }, offTankAggro = { r = 0, g = 0, b = 0 } }
+			assert.are.same(
+				{ 1, 0.5, 0 },
+				color({ threatRole = "dps", threat = 3, threatShared = true, threatPalette = palette })
+			)
+			assert.are.same(
+				{ 0.188, 0.761, 0.812 },
+				color({ threatRole = "tank", threat = 0, offTank = true, threatPalette = palette })
+			)
+		end)
+
+		it("is unchanged for a UnitFrames-style state with no threat fields", function()
+			assert.are.same(FRIENDLY, color({ reaction = 5, isPlayer = true }, classColors))
 		end)
 	end)
 
@@ -122,12 +166,23 @@ describe("NameplateLogic", function()
 		end)
 
 		it("warns a tank that is losing or lacks aggro", function()
-			assert.is_nil(key("tank", 3, false, false))
+			assert.are.equal("tankAggro", key("tank", 3, false, false))
 			assert.are.equal("tankLosingAggro", key("tank", 2, false, false))
 			assert.are.equal("tankNoAggro", key("tank", 1, false, false))
 			assert.are.equal("tankNoAggro", key("tank", 0, true, false))
 			assert.are.equal("offTankAggro", key("tank", 0, true, true))
 			assert.are.equal("tankLosingAggro", key("tank", 2, true, true))
+		end)
+
+		it("gives the tank yellow at status 3 only while losing, regardless of status 2 or below", function()
+			assert.are.equal("tankAggro", key("tank", 3, false, false, false))
+			assert.are.equal("tankAggro", key("tank", 3, false, false, nil))
+			assert.are.equal("tankLosingAggro", key("tank", 3, false, false, true))
+			assert.are.equal("tankLosingAggro", key("tank", 2, false, false, true))
+			assert.are.equal("tankLosingAggro", key("tank", 2, false, false, false))
+			assert.are.equal("tankNoAggro", key("tank", 1, false, false, true))
+			assert.are.equal("offTankAggro", key("tank", 0, true, true, true))
+			assert.are.equal("dpsHasAggro", key("dps", 3, true, false, true))
 		end)
 
 		it("warns a damage dealer with or near aggro only when threat is shared", function()
@@ -139,9 +194,193 @@ describe("NameplateLogic", function()
 		end)
 
 		it("names a colour defined in COLORS for every key it returns", function()
-			for _, k in ipairs({ "tankLosingAggro", "tankNoAggro", "offTankAggro", "dpsHasAggro", "dpsNearAggro" }) do
+			for _, k in ipairs({
+				"tankAggro",
+				"tankLosingAggro",
+				"tankNoAggro",
+				"offTankAggro",
+				"dpsHasAggro",
+				"dpsNearAggro",
+			}) do
 				assert.are.equal(3, #ns.NameplateLogic.COLORS[k])
 			end
+		end)
+	end)
+
+	describe("TankColorDefaults", function()
+		it("mirrors COLORS for every tank colour key", function()
+			local defaults = ns.NameplateLogic.TankColorDefaults()
+			for _, key in ipairs(ns.NameplateLogic.TANK_COLOR_KEYS) do
+				local color = ns.NameplateLogic.COLORS[key]
+				assert.are.same({ r = color[1], g = color[2], b = color[3] }, defaults[key])
+			end
+		end)
+
+		it("returns a fresh table on every call", function()
+			local a = ns.NameplateLogic.TankColorDefaults()
+			local b = ns.NameplateLogic.TankColorDefaults()
+			assert.are.not_equal(a, b)
+			assert.are.not_equal(a.tankAggro, b.tankAggro)
+			a.tankAggro.r = 0
+			assert.are_not.equal(0, b.tankAggro.r)
+		end)
+	end)
+
+	describe("TankLosing", function()
+		it("is false without a numeric challenger", function()
+			assert.is_false(ns.NameplateLogic.TankLosing(nil, 80))
+		end)
+
+		it("compares the challenger against the threshold", function()
+			assert.is_false(ns.NameplateLogic.TankLosing(79, 80))
+			assert.is_true(ns.NameplateLogic.TankLosing(80, 80))
+			assert.is_true(ns.NameplateLogic.TankLosing(81, 80))
+			assert.is_true(ns.NameplateLogic.TankLosing(100, 100))
+		end)
+	end)
+
+	describe("ThreatTextPercent", function()
+		it("shows the challenger for a tank at status 2 or above", function()
+			assert.are.equal(45, ns.NameplateLogic.ThreatTextPercent("tank", 3, 100, 45))
+			assert.is_nil(ns.NameplateLogic.ThreatTextPercent("tank", 2, 100, nil))
+		end)
+
+		it("falls back to scaled for a tank below status 2 or with no status", function()
+			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", 1, 64, nil))
+			assert.are.equal(64, ns.NameplateLogic.ThreatTextPercent("tank", nil, 64, nil))
+		end)
+
+		it("falls back to scaled for a dps, ignoring the challenger", function()
+			assert.are.equal(100, ns.NameplateLogic.ThreatTextPercent("dps", 3, 100, 82))
+		end)
+
+		it("passes a secret scaled value through untouched when not in the challenger branch", function()
+			local secret = setmetatable({}, {
+				__lt = function()
+					error("compared a secret value")
+				end,
+				__le = function()
+					error("compared a secret value")
+				end,
+				__eq = function()
+					error("compared a secret value")
+				end,
+				__add = function()
+					error("did arithmetic on a secret value")
+				end,
+				__concat = function()
+					error("concatenated a secret value")
+				end,
+			})
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("dps", 3, secret, 82))
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", 1, secret, nil))
+			assert.are.equal(secret, ns.NameplateLogic.ThreatTextPercent("tank", nil, secret, nil))
+		end)
+	end)
+
+	describe("GroupThreatUnits", function()
+		it("is just the pet when solo or alone in a party", function()
+			assert.are.same({ "pet" }, ns.NameplateLogic.GroupThreatUnits(false, 0))
+			assert.are.same({ "pet" }, ns.NameplateLogic.GroupThreatUnits(false, 1))
+		end)
+
+		it("is just the pet for an empty raid count", function()
+			assert.are.same({ "pet" }, ns.NameplateLogic.GroupThreatUnits(true, 0))
+		end)
+
+		it("lists party members and pets ahead of the player's own pet", function()
+			assert.are.same(
+				{ "party1", "party2", "partypet1", "partypet2", "pet" },
+				ns.NameplateLogic.GroupThreatUnits(false, 3)
+			)
+			assert.are.equal(9, #ns.NameplateLogic.GroupThreatUnits(false, 5))
+		end)
+
+		it("lists raid members and pets ahead of the player's own pet", function()
+			assert.are.equal(81, #ns.NameplateLogic.GroupThreatUnits(true, 40))
+		end)
+	end)
+
+	describe("TankChallenger", function()
+		local function detailFrom(byUnit)
+			return function(unit)
+				local entry = byUnit[unit]
+				if not entry then
+					return nil, nil, nil, nil
+				end
+				return entry[1], entry[2], entry[3], entry[4]
+			end
+		end
+		local notSecret = function()
+			return false
+		end
+
+		it("excludes the tanking unit and returns the max raw among the rest", function()
+			local detail = detailFrom({
+				party1 = { true, 3, 100, 100 },
+				pet = { false, 0, 20, 35 },
+				party2 = { false, 1, 60, 82 },
+			})
+			local challenger, secret =
+				ns.NameplateLogic.TankChallenger({ "party1", "pet", "party2" }, "mob", detail, notSecret)
+			assert.are.equal(82, challenger)
+			assert.is_false(secret)
+		end)
+
+		it("gives nil, false for an empty list or a list with no entries", function()
+			local challenger, secret = ns.NameplateLogic.TankChallenger({}, "mob", detailFrom({}), notSecret)
+			assert.is_nil(challenger)
+			assert.is_false(secret)
+
+			challenger, secret = ns.NameplateLogic.TankChallenger({ "pet" }, "mob", detailFrom({}), notSecret)
+			assert.is_nil(challenger)
+			assert.is_false(secret)
+		end)
+
+		it("skips a unit whose raw is not a number", function()
+			local detail = detailFrom({
+				pet = { false, 0, 20, nil },
+				party1 = { false, 1, 60, 50 },
+			})
+			local challenger, secret = ns.NameplateLogic.TankChallenger({ "pet", "party1" }, "mob", detail, notSecret)
+			assert.are.equal(50, challenger)
+			assert.is_false(secret)
+		end)
+
+		it("stops early and gives nil, true on a secret isTanking or raw, without consulting later units", function()
+			local calls = {}
+			local secretValue = setmetatable({}, {})
+			local detail = function(unit)
+				calls[#calls + 1] = unit
+				if unit == "party1" then
+					return false, 1, 60, secretValue
+				end
+				return false, 1, 60, 10
+			end
+			local isSecret = function(v)
+				return v == secretValue
+			end
+			local challenger, secret = ns.NameplateLogic.TankChallenger({ "party1", "party2" }, "mob", detail, isSecret)
+			assert.is_nil(challenger)
+			assert.is_true(secret)
+			assert.are.same({ "party1" }, calls)
+
+			calls = {}
+			local secretTanking = setmetatable({}, {})
+			local detail2 = function(unit)
+				calls[#calls + 1] = unit
+				if unit == "party1" then
+					return secretTanking, 1, 60, 10
+				end
+				return false, 1, 60, 10
+			end
+			local isSecret2 = function(v)
+				return v == secretTanking
+			end
+			challenger, secret = ns.NameplateLogic.TankChallenger({ "party1", "party2" }, "mob", detail2, isSecret2)
+			assert.is_nil(challenger)
+			assert.is_true(secret)
+			assert.are.same({ "party1" }, calls)
 		end)
 	end)
 
