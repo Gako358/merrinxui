@@ -50,6 +50,7 @@ read_globals = {
 	"UnitGUID",
 	"UnitHealthPercent",
 	"CurveConstants",
+	"C_CurveUtil",
 	"UnitPower",
 	"UnitPowerMax",
 	"UnitPowerPercent",

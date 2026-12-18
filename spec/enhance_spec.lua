@@ -79,6 +79,7 @@ describe("Enhance", function()
 			"CooldownVoice",
 			"Flights",
 			"GearAdvisor",
+			"HealerMana",
 			"InfoBar",
 			"Interface",
 			"IRS",
@@ -134,6 +135,17 @@ describe("Enhance", function()
 		assert.are.equal(21, args.Warnings.order)
 		assert.are.equal(22, args.Windows.order)
 		assert.are.equal(23, args.XPBar.order)
+	end)
+
+	it("slots HealerMana alphabetically between GearAdvisor and Interface when present", function()
+		modules.HealerMana = true
+		displayNames.HealerMana = "Healer Mana"
+		local options = Enhance:GetOptions()
+		assert.are.equal(5, options.args.GearAdvisor.order)
+		assert.are.equal(6, options.args.HealerMana.order)
+		assert.are.equal(7, options.args.Interface.order)
+		assert.are.equal(8, options.args.IRS.order)
+		assert.are.equal(24, options.args.XPBar.order)
 	end)
 
 	it("slots LayerHop alphabetically when present", function()

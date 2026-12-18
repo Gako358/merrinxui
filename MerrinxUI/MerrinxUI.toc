@@ -98,6 +98,8 @@ Modules\PerformanceLogic.lua
 Modules\Performance.lua
 Modules\WarningLogic.lua
 Modules\Warnings.lua
+Modules\HealerManaLogic.lua
+Modules\HealerMana.lua
 Modules\HawkTimerLogic.lua
 Modules\HawkTimer.lua
 Modules\LootRollLogic.lua

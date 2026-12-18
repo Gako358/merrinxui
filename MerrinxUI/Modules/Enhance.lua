@@ -10,6 +10,7 @@ local TABS = {
 	"CooldownVoice",
 	"Flights",
 	"GearAdvisor",
+	"HealerMana",
 	"InfoBar",
 	"Interface",
 	"IRS",

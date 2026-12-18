@@ -19,6 +19,7 @@ enabled on its own, and they all share one look and one options window.
 | Flights        | Flight timer with a countdown bar, arrival clock, learned per-route times, flight-map tooltip times and landing messages |
 | GearAdvisor    | Scores items against your equipped gear for each spec of your class using MerrinxUI's own leveling stat weights, in item tooltips and as a marker on bag upgrades (Enhance QoL tab "Gear", off by default) |
 | Guild          | Guild roster and social helpers, including Guild Games tooling and quick interactions |
+| HealerMana | Lists party and raid healers' mana by name in class colours, red below your limit, with an on-screen low-mana warning; hidden solo and in battlegrounds and arenas (Enhance QoL tab "Healer Mana") |
 | HideBlizzard   | Hides the Blizzard frames that MerrinxUI replaces                    |
 | InfoBar        | Compact status bar with configurable elements for time, location, mail and character info (Enhance QoL tab) |
 | Interface      | Interface convenience toggles and automation helpers for common UI chores (automations off by default) |
@@ -35,7 +36,7 @@ enabled on its own, and they all share one look and one options window.
 | Professions    | Recipe Book, where to train, profession prices and disenchant helpers in the profession window (off by default) |
 | Quests         | Quest interaction and reward helpers for faster hand-ins (automations off by default) |
 | RaidFrames     | Party, 20 and 40 player raid frames plus a main tank block with class colours, auras, dispel highlights and a preview |
-| Enhance        | Enhance QoL page with tabs sorted alphabetically: AuctionMail, Blessings (paladins only), BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, InfoBar, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
+| Enhance        | Enhance QoL page with tabs sorted alphabetically: AuctionMail, Blessings (paladins only), BuffReminders, CastBars, CooldownVoice, Flights, GearAdvisor, HealerMana, InfoBar, Interface, IRS, Library, Loot, LowRank, Merchant, MouseCircle, Performance, PetTraining, Professions, Quests, RangeText, Social, SpellHistory, Transports, Warnings, Windows, XPBar, and Layer Hop when MerrinxUI_LayerHop is installed |
 | RangeText      | Range to your target, coloured by spell range                        |
 | Social         | Party, guild and duel social helpers with quick chat/emote workflows (automations off by default) |
 | SpellHistory   | Recently cast spells as icons or bars                                |
