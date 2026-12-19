@@ -292,7 +292,8 @@ function Transports:CheckAlerts(now, positions)
 		if learned ~= nil then
 			for _, leg in ipairs(ns.TransportLogic.Legs(route)) do
 				if leg.from == hit.stop then
-					local departAt = ns.TransportLogic.NextDepartureAt(route, learned, leg.index, now)
+					local departAt =
+						ns.TransportLogic.NextDepartureAt(route, learned, leg.index, now, ns.TransportData.DOCK_WAIT)
 					if departAt ~= nil then
 						local remaining = departAt - now
 						local key = route.id .. ":" .. leg.index
@@ -450,7 +451,7 @@ function Transports:Rows(positions)
 	end
 
 	local near = self:Near(self.db.profile.nearRadius, positions)
-	return ns.TransportLogic.DockRows(routes, store, near, now), false
+	return ns.TransportLogic.DockRows(routes, store, near, now, ns.TransportData.DOCK_WAIT), false
 end
 
 function Transports:Render(positions)

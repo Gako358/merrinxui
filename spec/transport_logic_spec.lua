@@ -69,6 +69,24 @@ describe("TransportLogic", function()
 		assert.are.equal(1250, T.NextDepartureAt(route, learned, 1, 1001))
 	end)
 
+	it("TR7b: RoundTrip estimates from every leg's trip plus the dock wait when no rtt is known", function()
+		local route = { stops = { { name = "A" }, { name = "B" } } }
+
+		assert.are.equal(330, T.RoundTrip(route, { trips = { [1] = 105, [2] = 105 } }, 60))
+		assert.is_nil(T.RoundTrip(route, { trips = { [1] = 105 } }, 60))
+		assert.is_nil(T.RoundTrip(route, { trips = { [1] = 1, [2] = 1 } }, 30))
+		assert.are.equal(250, T.RoundTrip(route, { trips = { [1] = 105, [2] = 105 }, rtt = 250 }, 60))
+		assert.are.equal(300, T.RoundTrip({ rtt = 300, stops = route.stops }, { rtt = 250 }, 60))
+	end)
+
+	it("TR7c: NextDepartureAt rolls forward with the trip-based rtt so a passed departure stays known", function()
+		local route = { stops = { { name = "A" }, { name = "B" } } }
+		local learned = { departures = { [1] = 1000 }, trips = { [1] = 105, [2] = 105 } }
+
+		assert.are.equal(1330, T.NextDepartureAt(route, learned, 1, 1001, 60))
+		assert.are.equal(1000 + 330 * 10, T.NextDepartureAt(route, learned, 1, 1000 + 330 * 9 + 1, 60))
+	end)
+
 	it("TR8: Step accumulates MOVE_SAMPLES consecutive moving samples into a depart", function()
 		local state = { phase = "docked", docks = { { route = 1, stop = 1, distance = 5 } } }
 		local routes = { { id = 1, stops = { { name = "A" }, { name = "B" } } } }

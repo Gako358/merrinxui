@@ -272,7 +272,34 @@ function T.SanitizeStore(store)
 	return store
 end
 
-function T.NextDepartureAt(route, learned, leg, now)
+function T.RoundTrip(route, learned, dockWait)
+	if route.rtt ~= nil then
+		return route.rtt
+	end
+	if learned == nil then
+		return nil
+	end
+	if learned.rtt ~= nil then
+		return learned.rtt
+	end
+	local trips = learned.trips
+	if trips == nil then
+		return nil
+	end
+	local total = 0
+	for leg = 1, #route.stops do
+		if trips[leg] == nil then
+			return nil
+		end
+		total = total + trips[leg] + dockWait
+	end
+	if total < T.MIN_RTT or total > T.MAX_RTT then
+		return nil
+	end
+	return total
+end
+
+function T.NextDepartureAt(route, learned, leg, now, dockWait)
 	local t0 = learned and learned.departures and learned.departures[leg]
 	if t0 == nil then
 		return nil
@@ -283,7 +310,7 @@ function T.NextDepartureAt(route, learned, leg, now)
 	if now <= t0 then
 		return t0
 	end
-	local rtt = route.rtt or (learned and learned.rtt)
+	local rtt = T.RoundTrip(route, learned, dockWait)
 	if rtt == nil then
 		return nil
 	end
@@ -328,17 +355,17 @@ local function newRow(rows, seen, route, leg)
 	return row
 end
 
-function T.DockRows(routes, store, near, now)
+function T.DockRows(routes, store, near, now, dockWait)
 	local rows, seen = {}, {}
 	for _, entry in ipairs(near) do
 		local route = routes[entry.route]
 		local row = newRow(rows, seen, route, entry.stop)
 		if row ~= nil then
 			local learned = store.routes[route.id]
-			local nextAt = learned and T.NextDepartureAt(route, learned, entry.stop, now)
+			local nextAt = learned and T.NextDepartureAt(route, learned, entry.stop, now, dockWait)
 			if nextAt then
 				row.remaining = nextAt - now
-				local rtt = route.rtt or learned.rtt
+				local rtt = T.RoundTrip(route, learned, dockWait)
 				if rtt then
 					row.progress = clamp01(1 - row.remaining / rtt)
 				end
