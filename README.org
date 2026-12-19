@@ -19,7 +19,7 @@ enabled on its own, and they all share one look and one options window.
 | Flights        | Flight timer with a countdown bar, arrival clock, learned per-route times, flight-map tooltip times and landing messages |
 | GearAdvisor    | Scores items against your equipped gear for each spec of your class using MerrinxUI's own leveling stat weights, in item tooltips and as a marker on bag upgrades (Enhance QoL tab "Gear", off by default) |
 | Guild          | Guild roster and social helpers, including Guild Games tooling and quick interactions |
-| HealerMana | Lists party and raid healers' mana by name in class colours, red below your limit, with an on-screen low-mana warning; hidden solo and in battlegrounds and arenas (Enhance QoL tab "Healer Mana") |
+| HealerMana | Lists party and raid healers' mana by class icon and name in class colours, red at or below your limit, with an on-screen low-mana warning; hidden solo and in battlegrounds and arenas (Enhance QoL tab "Healer Mana") |
 | HideBlizzard   | Hides the Blizzard frames that MerrinxUI replaces                    |
 | InfoBar        | Compact status bar with configurable elements for time, location, mail and character info (Enhance QoL tab) |
 | Interface      | Interface convenience toggles and automation helpers for common UI chores (automations off by default) |

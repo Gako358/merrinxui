@@ -127,7 +127,7 @@ function L.Row(reading, last, threshold)
 	elseif type(reading.pct) == "number" and reading.pct == reading.pct then
 		row.status = "ok"
 		row.pct = L.Percent(reading.pct)
-		row.low = row.pct < threshold
+		row.low = row.pct <= threshold
 		row.text = L.FormatPercent(row.pct)
 		row.color = row.low and L.LOW or L.OK
 	else
@@ -167,10 +167,24 @@ function L.ClassColor(classFile, colors)
 	return c.r, c.g, c.b
 end
 
+-- Secret percents are displayed with %.0f, so the step sits half a percent
+-- above the threshold to make a displayed value equal to it count as low.
+local function StepX(threshold)
+	return (threshold + 0.5) / 100
+end
+
 function L.CurvePoints(threshold)
 	return {
 		{ x = 0, color = L.LOW },
-		{ x = threshold / 100, color = L.OK },
+		{ x = StepX(threshold), color = L.OK },
+	}
+end
+
+function L.WarningCurvePoints(threshold)
+	local c = L.WARNING_COLOR
+	return {
+		{ x = 0, color = { c[1], c[2], c[3], 1 } },
+		{ x = StepX(threshold), color = { c[1], c[2], c[3], 0 } },
 	}
 end
 
@@ -178,7 +192,7 @@ function L.Check(pct, threshold, armed)
 	if type(pct) ~= "number" then
 		return false, armed
 	end
-	if pct < threshold and armed then
+	if pct <= threshold and armed then
 		return true, false
 	end
 	if pct > threshold + L.REARM_MARGIN then
@@ -193,7 +207,7 @@ function L.Track(flash, key, name, pct, threshold, now, duration)
 	end
 	local entry = flash[key]
 	if entry == nil then
-		flash[key] = { armed = pct >= threshold }
+		flash[key] = { armed = pct > threshold }
 		return false
 	end
 	local fired, armed = L.Check(pct, threshold, entry.armed)
@@ -234,8 +248,10 @@ function L.Prune(map, keep)
 	return map
 end
 
+L.WARNING_FORMAT = "%s low mana %.0f%%"
+
 function L.WarningText(name, pct)
-	return (name or "Healer") .. " low mana " .. pct .. "%"
+	return string.format(L.WARNING_FORMAT, name or "Healer", pct)
 end
 
 L.PREVIEW = {

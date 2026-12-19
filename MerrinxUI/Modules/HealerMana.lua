@@ -5,6 +5,13 @@ local FontLogic = ns.FontLogic
 
 local HealerMana = ns.addon:NewModule("HealerMana", "AceEvent-3.0")
 
+local CLASS_TEXTURE = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+local ICON_GAP = 2
+
+local function RowWidth(size)
+	return size * 10 + ICON_GAP
+end
+
 local function Plain(v)
 	if issecretvalue(v) then
 		return nil
@@ -49,6 +56,7 @@ local API_PATHS = {
 	"CurveConstants.ScaleTo100",
 	"Enum.LuaCurveType.Step",
 	"Enum.PowerType.Mana",
+	"CLASS_ICON_TCOORDS",
 }
 
 local function resolvePath(path)
@@ -74,7 +82,7 @@ function HealerMana:OnInitialize()
 	local p = self.db.profile
 
 	local list = CreateFrame("Frame", addonName .. "HealerMana", UIParent)
-	list:SetSize(p.fontSize * 9, p.fontSize + 4)
+	list:SetSize(RowWidth(p.fontSize), p.fontSize + 4)
 	list:Hide()
 	self.list = list
 
@@ -153,14 +161,16 @@ function HealerMana:Layout()
 	local p = self.db.profile
 	local h = p.fontSize + 4
 	for i, row in pairs(self.pool) do
+		row.icon:SetSize(p.fontSize, p.fontSize)
 		ns.Media:SetFont(row.name, p.font, p.fontSize, "OUTLINE")
 		row.name:SetWidth(p.fontSize * 6)
 		ns.Media:SetFont(row.value, p.font, p.fontSize, "OUTLINE")
-		row:SetSize(p.fontSize * 9, h)
+		ns.Media:SetFont(row.warn, p.font, p.fontSize, "OUTLINE")
+		row:SetSize(RowWidth(p.fontSize), h)
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -(i - 1) * h)
 	end
-	self.list:SetWidth(p.fontSize * 9)
+	self.list:SetWidth(RowWidth(p.fontSize))
 	ns.Media:SetFont(self.warningFrame.text, p.font, p.fontSize, "OUTLINE")
 	self:RenderWarnings()
 end
@@ -178,11 +188,15 @@ function HealerMana:EnsureRow(i)
 	local h = p.fontSize + 4
 
 	row = CreateFrame("Frame", nil, self.list)
-	row:SetSize(p.fontSize * 9, h)
+	row:SetSize(RowWidth(p.fontSize), h)
 	row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -(i - 1) * h)
 
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(p.fontSize, p.fontSize)
+	row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
+
 	row.name = row:CreateFontString(nil, "OVERLAY")
-	row.name:SetPoint("LEFT", row, "LEFT", 0, 0)
+	row.name:SetPoint("LEFT", row.icon, "RIGHT", ICON_GAP, 0)
 	row.name:SetWidth(p.fontSize * 6)
 	row.name:SetJustifyH("LEFT")
 	row.name:SetWordWrap(false)
@@ -192,8 +206,14 @@ function HealerMana:EnsureRow(i)
 	row.value:SetJustifyH("LEFT")
 	row.value:SetWordWrap(false)
 
+	row.warn = self.warningFrame:CreateFontString(nil, "OVERLAY")
+	row.warn:SetJustifyH("CENTER")
+	row.warn:SetWordWrap(false)
+	row.warn:Hide()
+
 	ns.Media:SetFont(row.name, p.font, p.fontSize, "OUTLINE")
 	ns.Media:SetFont(row.value, p.font, p.fontSize, "OUTLINE")
+	ns.Media:SetFont(row.warn, p.font, p.fontSize, "OUTLINE")
 
 	row.events = CreateFrame("Frame")
 	row.events:SetScript("OnEvent", function(_, event)
@@ -217,6 +237,7 @@ function HealerMana:HideAll()
 	for _, row in pairs(self.pool) do
 		row.events:UnregisterAllEvents()
 		row:Hide()
+		row.warn:Hide()
 	end
 end
 
@@ -251,6 +272,7 @@ function HealerMana:BindRows(rows)
 		if i > n then
 			row.events:UnregisterAllEvents()
 			row:Hide()
+			row.warn:Hide()
 		end
 	end
 end
@@ -365,19 +387,35 @@ function HealerMana:UpdateRow(row)
 
 	local fired = self:TrackWarning(reading, entry, th)
 
+	local warned = row.warn:IsShown()
 	self:RenderRow(row, entry)
 
-	if fired then
+	if fired or warned ~= row.warn:IsShown() then
 		self:RenderWarnings()
+	end
+	if fired then
 		C_Timer.After(L.FLASH_SECONDS + 0.05, function()
 			self:RenderWarnings()
 		end)
 	end
 end
 
+function HealerMana:SetClassIcon(texture, classFile)
+	local coords = classFile and CLASS_ICON_TCOORDS[classFile]
+	if coords then
+		texture:SetTexture(CLASS_TEXTURE)
+		texture:SetTexCoord(ns.DamageMeterLogic.IconCoords(coords, 0.06))
+		texture:Show()
+	else
+		texture:Hide()
+	end
+end
+
 function HealerMana:RenderRow(row, entry)
 	local r, g, b = L.ClassColor(entry.classFile, RAID_CLASS_COLORS)
-	row.name:SetText(entry.name or (entry.unit and UnitName(entry.unit)))
+	self:SetClassIcon(row.icon, entry.classFile)
+	local name = entry.name or (entry.unit and UnitName(entry.unit))
+	row.name:SetText(name)
 	row.name:SetTextColor(r, g, b)
 
 	if entry.status == "secret" then
@@ -387,30 +425,61 @@ function HealerMana:RenderRow(row, entry)
 		else
 			row.value:SetTextColor(1, 1, 1)
 		end
+		self:RenderSecretWarning(row, entry, name)
 		return
 	end
 
+	row.warn:Hide()
 	row.value:SetText(entry.text)
 	row.value:SetTextColor(unpack(entry.color))
+end
+
+-- A secret percent cannot be compared, so the line stays laid out and the
+-- warning curve's alpha makes it visible only while at or below the threshold.
+function HealerMana:RenderSecretWarning(row, entry, name)
+	if not (self.db.profile.warning and self.warningCurve and entry.unit) then
+		row.warn:Hide()
+		return
+	end
+	row.warn:SetText(string.format(L.WARNING_FORMAT, name or "Healer", entry.raw))
+	row.warn:SetTextColor(UnitPowerPercent(entry.unit, Enum.PowerType.Mana, false, self.warningCurve):GetRGBA())
+	row.warn:Show()
+end
+
+local function NewCurve(points)
+	local curve = C_CurveUtil.CreateColorCurve()
+	curve:SetType(Enum.LuaCurveType.Step)
+	for _, point in ipairs(points) do
+		local color = point.color
+		curve:AddPoint(point.x, CreateColor(color[1], color[2], color[3], color[4] or 1))
+	end
+	return curve
 end
 
 function HealerMana:BuildCurve()
 	local p = self.db.profile
 	local th = L.Threshold(p.threshold)
 	self.curve = nil
+	self.warningCurve = nil
 	self.curveThreshold = th
 
 	if not (C_CurveUtil and C_CurveUtil.CreateColorCurve) then
 		return
 	end
 
-	local curve = C_CurveUtil.CreateColorCurve()
-	curve:SetType(Enum.LuaCurveType.Step)
-	for _, point in ipairs(L.CurvePoints(th)) do
-		local color = point.color
-		curve:AddPoint(point.x, CreateColor(color[1], color[2], color[3], 1))
+	self.curve = NewCurve(L.CurvePoints(th))
+	self.warningCurve = NewCurve(L.WarningCurvePoints(th))
+end
+
+function HealerMana:SecretWarnings()
+	local out = {}
+	for i = 1, #self.rows do
+		local row = self.pool[i]
+		if row and row.warn:IsShown() then
+			out[#out + 1] = row.warn
+		end
 	end
-	self.curve = curve
+	return out
 end
 
 function HealerMana:RenderWarnings()
@@ -428,19 +497,35 @@ function HealerMana:RenderWarnings()
 		lines = L.ActiveWarnings(self.flash, GetTime())
 	end
 
+	local secret = self:SecretWarnings()
+
 	local visible = unlocked or self.list:IsShown()
-	local shown = p.warning and visible and #lines > 0
+	local shown = p.warning and visible and (#lines > 0 or #secret > 0)
 
 	if not shown then
 		self.warningFrame:Hide()
 		return
 	end
 
-	self.warningFrame.text:SetText(table.concat(lines, "\n"))
-	local w = self.warningFrame.text:GetStringWidth()
-	local h = self.warningFrame.text:GetStringHeight()
-	self.warningFrame:SetSize(math.max(120, w + 8), math.max(24, h + 4))
-	self.warningFrame:Show()
+	local frame = self.warningFrame
+	local w, h = 0, 0
+	frame.text:ClearAllPoints()
+	if #lines > 0 then
+		frame.text:SetPoint("TOP", frame, "TOP", 0, -2)
+		frame.text:SetText(table.concat(lines, "\n"))
+		frame.text:Show()
+		w = frame.text:GetStringWidth()
+		h = frame.text:GetStringHeight() + 4
+	else
+		frame.text:Hide()
+	end
+	for _, warn in ipairs(secret) do
+		warn:ClearAllPoints()
+		warn:SetPoint("TOP", frame, "TOP", 0, -h)
+		h = h + p.fontSize + 4
+	end
+	frame:SetSize(math.max(120, w + 8), math.max(24, h))
+	frame:Show()
 end
 
 function HealerMana:GetTabOptions()
@@ -471,7 +556,7 @@ function HealerMana:GetTabOptions()
 			},
 			threshold = {
 				type = "range",
-				name = "Low mana below",
+				name = "Low mana at or below",
 				order = 2,
 				min = 1,
 				max = 100,
@@ -546,10 +631,10 @@ function HealerMana:GetDebugChecks()
 					return math.abs(a - b) <= 0.01
 				end
 
-				local lr, lg, lb = self.curve:EvaluateUnpacked((th - 1) / 100)
+				local lr, lg, lb = self.curve:EvaluateUnpacked(th / 100)
 				local hr, hg, hb = self.curve:EvaluateUnpacked(math.min(1, (th + 1) / 100))
 				local lowOk = close(lr, L.LOW[1]) and close(lg, L.LOW[2]) and close(lb, L.LOW[3])
-				local okOk = close(hr, L.OK[1]) and close(hg, L.OK[2]) and close(hb, L.OK[3])
+				local okOk = th >= 100 or (close(hr, L.OK[1]) and close(hg, L.OK[2]) and close(hb, L.OK[3]))
 				if not (lowOk and okOk) then
 					return "FAIL", "low", lr, lg, lb, "ok", hr, hg, hb
 				end
@@ -603,7 +688,7 @@ function HealerMana:GetDebugChecks()
 				local unlocked = ns.Mover:IsUnlocked()
 				local active = L.ActiveWarnings(self.flash, GetTime())
 				local visible = self.list:IsShown()
-				local expected = p.warning and (unlocked or #active > 0) and visible
+				local expected = p.warning and (unlocked or #active > 0 or #self:SecretWarnings() > 0) and visible
 				local shown = self.warningFrame:IsShown()
 				return (shown == expected) and "PASS" or "FAIL", shown, expected
 			end,
