@@ -129,6 +129,20 @@ describe("CooldownManagerLogic", function()
 			assert.are.same({ type = "timer", id = 5, name = "V", duration = 20, sound = "Ding" }, list5[1])
 		end)
 
+		it("keeps warnMissing on buff entries only when explicitly true", function()
+			local list = {}
+			L.AddEntry(list, { type = "buff", id = 1, name = "A", warnMissing = true })
+			assert.is_true(list[1].warnMissing)
+
+			local list2 = {}
+			L.AddEntry(list2, { type = "buff", id = 2, name = "B", warnMissing = "yes" })
+			assert.is_nil(list2[1].warnMissing)
+
+			local list3 = {}
+			L.AddEntry(list3, { type = "spell", id = 3, name = "C", warnMissing = true })
+			assert.is_nil(list3[1].warnMissing)
+		end)
+
 		it("moves and removes entries as documented", function()
 			local list = {
 				{ type = "spell", name = "a" },
@@ -235,6 +249,43 @@ describe("CooldownManagerLogic", function()
 
 			assert.are.equal("HELPFUL|PLAYER", L.BuffFilter({ onlyMine = true }))
 			assert.are.equal("HELPFUL", L.BuffFilter({ onlyMine = false }))
+
+			assert.is_true(L.ShouldShow({ enabled = true, visibility = "onCooldown" }, false, false))
+			assert.is_true(L.ShouldShow({ enabled = true, visibility = "onCooldown" }, true, false))
+			assert.are.equal("show", L.VisibilityDriver({ enabled = true, visibility = "onCooldown" }, false))
+		end)
+
+		it("exposes onCooldown only for cooldown-kind bars", function()
+			local cooldownValues = L.VisibilityValues("cooldown")
+			assert.are.equal("On cooldown", cooldownValues.onCooldown)
+			assert.are.equal("Always", cooldownValues.always)
+			assert.are.equal("In combat", cooldownValues.combat)
+			assert.are.equal("Out of combat", cooldownValues.noCombat)
+
+			for _, kind in ipairs({ "buff", "timer" }) do
+				local values = L.VisibilityValues(kind)
+				assert.is_nil(values.onCooldown)
+				assert.are.equal("Always", values.always)
+			end
+
+			local noneValues = L.VisibilityValues(nil)
+			assert.is_nil(noneValues.onCooldown)
+			assert.are.equal("Always", noneValues.always)
+		end)
+
+		it("hides on-cooldown bars only when ready, locked and of cooldown kind", function()
+			assert.is_true(L.HidesWhenReady({ kind = "cooldown", visibility = "onCooldown" }, false))
+			assert.is_false(L.HidesWhenReady({ kind = "cooldown", visibility = "onCooldown" }, true))
+			assert.is_false(L.HidesWhenReady({ kind = "cooldown", visibility = "always" }, false))
+			assert.is_false(L.HidesWhenReady({ kind = "buff", visibility = "onCooldown" }, false))
+			assert.is_false(L.HidesWhenReady(nil, false))
+		end)
+
+		it("maps cooldown/item states to icon alpha", function()
+			assert.are.equal(0, L.ItemCooldownAlpha("ready"))
+			assert.are.equal(0, L.ItemCooldownAlpha("gcd"))
+			assert.are.equal(1, L.ItemCooldownAlpha("cooling"))
+			assert.are.equal(1, L.ItemCooldownAlpha("unknown"))
 		end)
 	end)
 
@@ -385,6 +436,44 @@ describe("CooldownManagerLogic", function()
 		end)
 	end)
 
+	describe("missing buffs", function()
+		local families = L.BuildFamilies({ 19740, 19834 }, function()
+			return "Blessing of Might"
+		end)
+
+		it("resolves an entry to its family spell ids", function()
+			assert.are.same({ 19740, 19834 }, L.EntrySpellIds({ type = "buff", name = "Blessing of Might" }, families))
+			assert.are.same({ 999 }, L.EntrySpellIds({ type = "buff", id = 999 }, families))
+			assert.are.same({}, L.EntrySpellIds({ type = "spell", id = 1 }, families))
+		end)
+
+		it("collects entries missing from the player's auras", function()
+			local e1 = { type = "buff", name = "Blessing of Might", warnMissing = true }
+			local e2 = { type = "buff", id = 42, warnMissing = false }
+			local e3 = { type = "buff", name = "Unresolved Mystery", warnMissing = true }
+			local entries = { e1, e2, e3 }
+
+			local calls = {}
+			local missing = L.MissingEntries(entries, families, function(ids)
+				table.insert(calls, ids)
+				return false
+			end)
+			assert.are.same({ { entry = e1, spellID = 19740 } }, missing)
+			assert.are.same({ { 19740, 19834 } }, calls)
+
+			assert.are.same(
+				{},
+				L.MissingEntries(entries, families, function()
+					return true
+				end)
+			)
+
+			assert.is_nil(L.MissingEntries(entries, families, function()
+				return nil
+			end))
+		end)
+	end)
+
 	describe("seeding, states and bars", function()
 		it("splits seed entries and handles seeded state", function()
 			local nameOf = function(id)
@@ -499,6 +588,20 @@ describe("CooldownManagerLogic", function()
 			assert.are.equal(37, L.SanitizeBar("custom2", { kind = "cooldown", iconSize = 36.6 }).iconSize)
 		end)
 
+		it("coerces onCooldown to always on buff/timer-kind bars and keeps it on cooldown-kind bars", function()
+			assert.are.equal("always", L.SanitizeBar("buffs", { visibility = "onCooldown" }).visibility)
+			assert.are.equal("always", L.SanitizeBar("customBuffs", { visibility = "onCooldown" }).visibility)
+			assert.are.equal(
+				"always",
+				L.SanitizeBar("custom1", { kind = "buff", visibility = "onCooldown" }).visibility
+			)
+			assert.are.equal("onCooldown", L.SanitizeBar("cooldowns", { visibility = "onCooldown" }).visibility)
+			assert.are.equal(
+				"onCooldown",
+				L.SanitizeBar("custom2", { kind = "cooldown", visibility = "onCooldown" }).visibility
+			)
+		end)
+
 		it("keeps relativePoint only when exactly CENTER", function()
 			local fixedKey = "cooldowns"
 
@@ -531,6 +634,9 @@ describe("CooldownManagerLogic", function()
 						lists = {
 							cooldowns = { { type = "spell", id = 2136 }, { type = "slot", slot = 16 } },
 							gone = { { type = "spell", id = 1 } },
+							buffs = {
+								{ type = "buff", id = 7, name = "Watched", warnMissing = true },
+							},
 							customBuffs = {
 								{ type = "timer", id = 5, name = "Renew", duration = 15, sound = "Ding" },
 								{ type = "timer", id = 6, name = "NaN", duration = 0 / 0 },
@@ -560,6 +666,7 @@ describe("CooldownManagerLogic", function()
 				profile.classes.MAGE.lists.customBuffs
 			)
 			assert.are.same({ crusader = true }, profile.classes.MAGE.dismissedProcs)
+			assert.is_true(profile.classes.MAGE.lists.buffs[1].warnMissing)
 
 			assert.are.equal("Trinket 2: Earthstrike", L.EntryLabel({ type = "slot", slot = 14 }, "Earthstrike"))
 			assert.are.equal("Item 5", L.EntryLabel({ type = "item", id = 5 }, nil))
@@ -587,6 +694,23 @@ describe("CooldownManagerLogic", function()
 
 			assert.is_false(L.SetEntrySound(list, "spell:spelled", "Ding"))
 			assert.is_false(L.SetEntrySound(list, "buff:missing", "Ding"))
+		end)
+
+		it("sets and clears warnMissing on buff entries only", function()
+			local list = {
+				{ type = "buff", id = 1, name = "Buffed" },
+				{ type = "spell", id = 2, name = "Spelled" },
+				{ type = "timer", id = 3, name = "Timed", duration = 10 },
+			}
+
+			assert.is_true(L.SetEntryWarnMissing(list, "buff:buffed", true))
+			assert.is_true(list[1].warnMissing)
+			assert.is_true(L.SetEntryWarnMissing(list, "buff:buffed", false))
+			assert.is_nil(list[1].warnMissing)
+
+			assert.is_false(L.SetEntryWarnMissing(list, "spell:spelled", true))
+			assert.is_false(L.SetEntryWarnMissing(list, "timer:timed", true))
+			assert.is_false(L.SetEntryWarnMissing(list, "buff:missing", true))
 		end)
 
 		it("builds a sound map and resolves added auras", function()

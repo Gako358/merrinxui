@@ -72,6 +72,7 @@ function CooldownManager:OnInitialize()
 	self.families = nil
 	self.roots = {}
 	self.icons = {}
+	self.missingIcons = {}
 	self.resolved = {}
 	self.buffSpellIds = {}
 	self.buffSpellCounts = {}
@@ -80,6 +81,7 @@ function CooldownManager:OnInitialize()
 	self.pendingUpdate = false
 	self.pendingResolve = false
 	self.pendingSync = false
+	self.pendingMissing = false
 	self.flushScheduled = false
 	self.rangeStats = { off = 0, none = 0, ["in"] = 0, out = 0, secret = 0 }
 	self.rangeDriver = CreateFrame("Frame")
@@ -99,6 +101,7 @@ function CooldownManager:OnInitialize()
 		end
 		if event == "UNIT_AURA" then
 			self:RefreshAuras()
+			self:RequestMissing()
 			Sounds.OnAura((...))
 		elseif event == "UNIT_INVENTORY_CHANGED" then
 			self:RefreshEnchantBars()
@@ -155,6 +158,7 @@ function CooldownManager:OnDisable()
 	self.pendingUpdate = false
 	self.pendingResolve = false
 	self.pendingSync = false
+	self.pendingMissing = false
 	self.flushScheduled = false
 	Timers.ClearAll()
 
@@ -316,6 +320,8 @@ function CooldownManager:RemoveBar(key)
 	end
 	Auras.SetActive(key, false)
 	Timers.Clear(key)
+	self:HideMissing(key)
+	self.missingIcons[key] = nil
 	self.icons[key] = nil
 	self.resolved[key] = nil
 	self.buffSpellIds[key] = nil
@@ -665,6 +671,27 @@ function CooldownManager:Icon(key, i)
 	return icon
 end
 
+function CooldownManager:MissingIcon(key, j)
+	self.missingIcons[key] = self.missingIcons[key] or {}
+	local icon = self.missingIcons[key][j]
+	if icon then
+		return icon
+	end
+	icon = Icons.Create(self:Root(key))
+	self.missingIcons[key][j] = icon
+	return icon
+end
+
+function CooldownManager:HideMissing(key, from)
+	local icons = self.missingIcons[key]
+	if not icons then
+		return
+	end
+	for i = from or 1, #icons do
+		icons[i]:Hide()
+	end
+end
+
 function CooldownManager:RefreshSoundMap()
 	local lists = {}
 	for _, key in ipairs(self:BarKeys()) do
@@ -786,6 +813,7 @@ function CooldownManager:LayoutCooldownBar(key, bar)
 			icon:ClearAllPoints()
 			icon:SetPoint(L.AnchorPoint(bar.growX, bar.growY), root, L.AnchorPoint(bar.growX, bar.growY), x, y)
 			Icons.Bind(icon, entry, info)
+			Icons.ApplyCooldownAlpha(icon, bar, ns.Mover:IsUnlocked())
 			Icons.SetGlow(icon, bar.procGlow and (Icons.IsOverlayed(info) or self:MatchesActiveGlow(info)))
 			icon:Show()
 		else
@@ -827,6 +855,7 @@ function CooldownManager:LayoutBuffBar(key, bar)
 		},
 	})
 	Auras.SetActive(key, bar.enabled)
+	self:RequestMissing()
 end
 
 function CooldownManager:LayoutTimerBar(key, bar)
@@ -890,6 +919,8 @@ function CooldownManager:LayoutAll()
 				UnregisterStateDriver(root, "visibility")
 				root:Hide()
 				Auras.SetActive(key, false)
+				self:HideMissing(key)
+				self.missingIcons[key] = nil
 			end)
 		end
 	end
@@ -927,12 +958,14 @@ function CooldownManager:UpdateCooldownBar(key)
 	if not bar or bar.kind ~= "cooldown" or not bar.enabled then
 		return
 	end
+	local unlocked = ns.Mover:IsUnlocked()
 	for i, icon in ipairs(self.icons[key] or {}) do
 		if icon:IsShown() then
 			Icons.Update(icon, bar)
 			Icons.UpdateRange(icon, bar)
 			local resolved = self.resolved[key] and self.resolved[key][i]
 			Icons.SetGlow(icon, bar.procGlow and (Icons.IsOverlayed(resolved) or self:MatchesActiveGlow(resolved)))
+			Icons.ApplyCooldownAlpha(icon, bar, unlocked)
 		end
 	end
 end
@@ -940,6 +973,54 @@ end
 function CooldownManager:UpdateCooldownIcons()
 	for _, key in ipairs(self:BarKeys()) do
 		self:UpdateCooldownBar(key)
+	end
+end
+
+function CooldownManager:UpdateMissing(key)
+	ns.Combat:Run("CooldownManager:Missing:" .. key, function()
+		local bar = self:GetBar(key)
+		if not bar or bar.kind ~= "buff" or not bar.enabled then
+			self:HideMissing(key)
+			return
+		end
+		local missing = L.MissingEntries(self:Entries(key), self:Families(), function(ids)
+			return Auras.PlayerHasAny(ids, bar.onlyMine)
+		end)
+		if missing == nil then
+			return
+		end
+		if #missing == 0 then
+			self:HideMissing(key)
+			return
+		end
+		local shown = Auras.ShownCount(key)
+		if shown == nil then
+			return
+		end
+		local root = self:Root(key)
+		local style = {
+			font = self.db.profile.font,
+			fontSize = self.db.profile.fontSize,
+			showCountdown = bar.showCountdown,
+			tooltips = self.db.profile.tooltips,
+		}
+		local anchor = L.AnchorPoint(bar.growX, bar.growY)
+		for j, item in ipairs(missing) do
+			local icon = self:MissingIcon(key, j)
+			Icons.Style(icon, bar.iconSize, style)
+			Icons.BindMissing(icon, item.spellID)
+			local x, y = L.IconOffset(shown + j, bar)
+			icon:ClearAllPoints()
+			icon:SetPoint(anchor, root, anchor, x, y)
+			icon:Show()
+		end
+		self:HideMissing(key, #missing + 1)
+	end)
+end
+
+function CooldownManager:UpdateMissingAll()
+	for _, key in ipairs(self:BarKeys()) do
+		self:UpdateMissing(key)
 	end
 end
 
@@ -983,6 +1064,7 @@ function CooldownManager:RefreshEnchantBar(key)
 		return
 	end
 	Auras.UpdateEnchants(key, L.EnchantConfig(self:ClassState(), key))
+	self:RequestMissing()
 end
 
 function CooldownManager:RefreshEnchantBars()
@@ -1034,20 +1116,31 @@ function CooldownManager:RequestResolve()
 	self:ScheduleFlush()
 end
 
+function CooldownManager:RequestMissing()
+	if not self:IsEnabled() then
+		return
+	end
+	self.pendingMissing = true
+	self:ScheduleFlush()
+end
+
 function CooldownManager:FlushPending()
 	self.flushScheduled = false
 	if not self:IsEnabled() then
 		self.pendingResolve = false
 		self.pendingUpdate = false
 		self.pendingSync = false
+		self.pendingMissing = false
 		return
 	end
 	local doResolve = self.pendingResolve
 	local doUpdate = self.pendingUpdate
 	local doSync = self.pendingSync
+	local doMissing = self.pendingMissing
 	self.pendingResolve = false
 	self.pendingUpdate = false
 	self.pendingSync = false
+	self.pendingMissing = false
 	if doSync and self:SyncProcs() > 0 then
 		doResolve = true
 	end
@@ -1058,6 +1151,9 @@ function CooldownManager:FlushPending()
 	end
 	if doUpdate then
 		self:UpdateCooldownIcons()
+	end
+	if doMissing then
+		self:UpdateMissingAll()
 	end
 end
 
@@ -1103,6 +1199,16 @@ function CooldownManager:SetEntrySound(key, entryKey, sound)
 	return true
 end
 
+function CooldownManager:SetEntryWarnMissing(key, entryKey, value)
+	local ok = L.SetEntryWarnMissing(self:Entries(key), entryKey, value)
+	if not ok then
+		return false
+	end
+	self:RequestMissing()
+	LibStub("AceConfigRegistry-3.0"):NotifyChange("MerrinxUI")
+	return true
+end
+
 function CooldownManager:OnEquipmentChanged()
 	if not self:IsEnabled() then
 		return
@@ -1122,6 +1228,7 @@ function CooldownManager:OnLockChanged()
 			ns.Mover:Apply(root)
 		end
 	end
+	self:UpdateCooldownIcons()
 end
 
 function CooldownManager:OnMediaChanged(_, mediatype, key)

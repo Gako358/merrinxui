@@ -373,6 +373,27 @@ local function entriesGroup(module, key)
 					end
 				end,
 			},
+			warnMissing = {
+				type = "toggle",
+				name = "Indicate when missing",
+				order = 6.5,
+				desc = "Shows a red, glowing placeholder after the active buffs while you lack this buff; "
+					.. "keeps its last state while auras are hidden in combat",
+				hidden = function()
+					local entry = selectedEntry(module, key)
+					return not (entry and entry.type == "buff")
+				end,
+				get = function()
+					local entry = selectedEntry(module, key)
+					return entry and entry.warnMissing == true or false
+				end,
+				set = function(_, value)
+					local entryKey = selectedEntryKey(module, key)
+					if entryKey then
+						module:SetEntryWarnMissing(key, entryKey, value)
+					end
+				end,
+			},
 			list = {
 				type = "description",
 				name = function()
@@ -444,7 +465,10 @@ local function layoutGroup(module, key)
 				type = "select",
 				name = "Visibility",
 				order = 3,
-				values = L.VISIBILITY,
+				values = function()
+					local bar = barFor(module, key)
+					return L.VisibilityValues(bar and bar.kind)
+				end,
 				get = function()
 					return getField("visibility")
 				end,

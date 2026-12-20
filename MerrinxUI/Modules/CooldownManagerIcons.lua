@@ -14,6 +14,7 @@ local Icons = {
 ns.CooldownManagerIcons = Icons
 
 local slotItems = {}
+local chargeMax = {} -- spellID -> boolean
 
 local function markSecretRead()
 	Icons.stats.secretReads = Icons.stats.secretReads + 1
@@ -106,6 +107,15 @@ function Icons.SetGlow(icon, on)
 	icon.glow:Hide()
 end
 
+local applyReadyAlpha
+
+local function onCooldownDone(self)
+	local icon = self:GetParent()
+	if icon.hideWhenReady then
+		applyReadyAlpha(icon)
+	end
+end
+
 function Icons.Create(parent)
 	local icon = CreateFrame("Frame", nil, parent, "BackdropTemplate")
 	icon:SetBackdrop({
@@ -139,6 +149,9 @@ function Icons.Create(parent)
 	chargeCooldown:SetDrawEdge(true)
 	chargeCooldown:SetHideCountdownNumbers(true)
 	icon.chargeCooldown = chargeCooldown
+
+	cooldown:HookScript("OnCooldownDone", onCooldownDone)
+	chargeCooldown:HookScript("OnCooldownDone", onCooldownDone)
 
 	local overlay = CreateFrame("Frame", nil, icon)
 	overlay:SetAllPoints(icon)
@@ -243,6 +256,14 @@ function Icons.Resolve(entry)
 		if type(resolved.spellID) == "number" then
 			resolved.known = isKnown(resolved.spellID)
 			resolved.texture = C_Spell.GetSpellTexture(resolved.spellID)
+
+			local id = resolved.spellID
+			local chargeInfo = C_Spell.GetSpellCharges(id)
+			local max = type(chargeInfo) == "table" and chargeInfo.maxCharges
+			if type(max) == "number" and not issecretvalue(max) then
+				chargeMax[id] = max > 1
+			end
+			resolved.hasCharges = chargeMax[id] == true
 		end
 		resolved.lowerName = L.Lower(resolved.name)
 		return resolved
@@ -303,6 +324,64 @@ function Icons.Bind(icon, entry, resolved)
 		end
 	end
 
+	applyTooltip(icon)
+end
+
+function applyReadyAlpha(icon)
+	local resolved = icon.resolved or {}
+
+	if resolved.type == "spell" and type(resolved.spellID) == "number" then
+		local id = resolved.spellID
+		local duration = resolved.hasCharges and C_Spell.GetSpellChargeDuration(id) or nil
+		duration = duration or C_Spell.GetSpellCooldownDuration(id, true)
+		if duration then
+			icon:SetAlphaFromBoolean(duration:IsZero(), 0, 1)
+		else
+			icon:SetAlpha(1)
+		end
+		return
+	end
+
+	if (resolved.type == "item" or resolved.type == "slot") and type(resolved.itemID) == "number" then
+		local start, duration, enable = C_Item.GetItemCooldown(resolved.itemID)
+		icon:SetAlpha(L.ItemCooldownAlpha(L.ItemCooldownState(start, duration, enable, issecretvalue)))
+		return
+	end
+
+	icon:SetAlpha(1)
+end
+
+function Icons.ApplyCooldownAlpha(icon, bar, unlocked)
+	icon.hideWhenReady = L.HidesWhenReady(bar, unlocked)
+	if icon.hideWhenReady then
+		applyReadyAlpha(icon)
+	else
+		icon:SetAlpha(1)
+	end
+end
+
+function Icons.BindMissing(icon, spellID)
+	local t = type(spellID) == "number" and C_Spell.GetSpellTexture(spellID)
+	if issecretvalue(t) or not t then
+		t = FALLBACK_TEXTURE
+	end
+
+	icon.entry = nil
+	icon.resolved = nil
+	icon.tooltipItemID = nil
+	icon.tooltipSlot = nil
+	icon.tooltipSpellID = type(spellID) == "number" and spellID or nil
+
+	icon.texture:SetTexture(t)
+	icon.texture:SetDesaturated(true)
+	icon.texture:SetVertexColor(1, 1, 1)
+	icon.rangeTint:SetTexture(t)
+	icon.rangeTint:SetAlpha(0.4)
+	icon:SetBackdropBorderColor(1, 0, 0, 1)
+	icon.count:SetText("")
+	icon.cooldown:Clear()
+	icon.chargeCooldown:Clear()
+	Icons.SetGlow(icon, true)
 	applyTooltip(icon)
 end
 

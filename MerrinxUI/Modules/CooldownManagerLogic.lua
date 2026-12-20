@@ -10,7 +10,7 @@ L.NO_SOUND = "None"
 L.MAX_CUSTOM_BARS = 5
 L.CUSTOM_KEYS = { "custom1", "custom2", "custom3", "custom4", "custom5" }
 L.KINDS = { cooldown = "Cooldowns (spells, items, trinkets)", buff = "Buffs" }
-L.VISIBILITY = { always = "Always", combat = "In combat", noCombat = "Out of combat" }
+L.VISIBILITY = { always = "Always", combat = "In combat", noCombat = "Out of combat", onCooldown = "On cooldown" }
 L.ORIENTATIONS = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" }
 L.GROW_X = { RIGHT = "Right", LEFT = "Left" }
 L.GROW_Y = { DOWN = "Down", UP = "Up" }
@@ -257,7 +257,13 @@ local function copyEntry(entry)
 	if entry.type == "spell" then
 		return { type = "spell", id = entry.id, name = entry.name }
 	elseif entry.type == "buff" then
-		return { type = "buff", id = entry.id, name = entry.name, sound = cleanSound(entry.sound) }
+		return {
+			type = "buff",
+			id = entry.id,
+			name = entry.name,
+			sound = cleanSound(entry.sound),
+			warnMissing = entry.warnMissing == true or nil,
+		}
 	elseif entry.type == "timer" then
 		return {
 			type = "timer",
@@ -318,6 +324,16 @@ function L.DefaultBar(kind, name, index)
 	}
 end
 
+function L.VisibilityValues(kind)
+	local out = {}
+	for value, label in pairs(L.VISIBILITY) do
+		if value ~= "onCooldown" or kind == "cooldown" then
+			out[value] = label
+		end
+	end
+	return out
+end
+
 function L.SanitizeBar(key, bar)
 	local fixed = L.IsFixed(key)
 	if fixed then
@@ -346,7 +362,7 @@ function L.SanitizeBar(key, bar)
 	bar.kind = fixed and defaults.kind or defaults.kind
 	bar.name = sanitizeName(bar.name, defaults.name)
 	bar.enabled = boolOr(bar.enabled, defaults.enabled)
-	bar.visibility = enumOr(bar.visibility, L.VISIBILITY, defaults.visibility)
+	bar.visibility = enumOr(bar.visibility, L.VisibilityValues(defaults.kind), defaults.visibility)
 	bar.iconSize = roundedClamped(bar.iconSize, L.RANGES.iconSize, defaults.iconSize)
 	bar.spacing = roundedClamped(bar.spacing, L.RANGES.spacing, defaults.spacing)
 	bar.perRow = roundedClamped(bar.perRow, L.RANGES.perRow, defaults.perRow)
@@ -724,6 +740,18 @@ function L.SetEntrySound(list, key, sound)
 		return false
 	end
 	entry.sound = cleanSound(sound)
+	return true
+end
+
+function L.SetEntryWarnMissing(list, key, value)
+	local _, entry = L.FindEntry(list, key)
+	if type(entry) ~= "table" then
+		return false
+	end
+	if entry.type ~= "buff" then
+		return false
+	end
+	entry.warnMissing = (value == true) or nil
 	return true
 end
 
@@ -1129,6 +1157,10 @@ function L.ShouldShow(bar, inCombat, unlocked)
 	return true
 end
 
+function L.HidesWhenReady(bar, unlocked)
+	return type(bar) == "table" and bar.kind == "cooldown" and bar.visibility == "onCooldown" and not unlocked
+end
+
 function L.VisibilityDriver(bar, unlocked)
 	if type(bar) ~= "table" or bar.enabled ~= true then
 		return "hide"
@@ -1313,6 +1345,40 @@ function L.BuffSpellIds(entries, families)
 	end
 
 	return spellIds, unresolved, count
+end
+
+function L.EntrySpellIds(entry, families)
+	if type(entry) ~= "table" or entry.type ~= "buff" then
+		return {}
+	end
+	local spellIds = L.BuffSpellIds({ entry }, families)
+	local out = {}
+	for id in pairs(spellIds) do
+		out[#out + 1] = id
+	end
+	table.sort(out)
+	return out
+end
+
+function L.MissingEntries(entries, families, hasAny)
+	local out = {}
+	if type(entries) ~= "table" then
+		return out
+	end
+	for _, entry in ipairs(entries) do
+		if type(entry) == "table" and entry.type == "buff" and entry.warnMissing == true then
+			local ids = L.EntrySpellIds(entry, families)
+			if #ids > 0 then
+				local has = hasAny(ids)
+				if has == nil then
+					return nil
+				elseif has == false then
+					out[#out + 1] = { entry = entry, spellID = positiveInteger(entry.id) or ids[1] }
+				end
+			end
+		end
+	end
+	return out
 end
 
 function L.SoundMap(lists, families)
@@ -1516,6 +1582,13 @@ function L.ItemCooldownState(start, duration, enable, isSecret)
 		return "cooling"
 	end
 	return "ready"
+end
+
+function L.ItemCooldownAlpha(state)
+	if state == "ready" or state == "gcd" then
+		return 0
+	end
+	return 1
 end
 
 function L.CountText(count, isSecret)

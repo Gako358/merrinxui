@@ -402,6 +402,74 @@ function Auras.Refresh(barKey)
 	end
 end
 
+function Auras.ShownCount(barKey)
+	local container = containers[barKey]
+	if not container or aurasAreSecret() then
+		return nil
+	end
+
+	local count = 0
+	for i = 1, container:GetAuraGroupFrameCount(L.BUFF_GROUP) do
+		local frame = container:GetAuraGroupFrame(L.BUFF_GROUP, i)
+		if frame then
+			if frame:IsForbidden() then
+				return nil
+			end
+			if frame:IsShown() then
+				count = count + 1
+			end
+		end
+	end
+
+	if Auras.SupportsEnchants() then
+		for _, slotInfo in ipairs(L.ENCHANT_SLOTS) do
+			local slot = enchantEnum(slotInfo)
+			if slot ~= nil then
+				local frame = container:GetItemEnchantmentFrame(slot)
+				if frame then
+					if frame:IsForbidden() then
+						return nil
+					end
+					if frame:IsShown() then
+						count = count + 1
+					end
+				end
+			end
+		end
+	end
+
+	return count
+end
+
+function Auras.PlayerHasAny(spellIds, onlyMine)
+	if aurasAreSecret() then
+		return nil
+	end
+
+	for _, id in ipairs(spellIds) do
+		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+		if not ok or isSecretValue(aura) then
+			return nil
+		end
+
+		if type(aura) == "table" then
+			if not onlyMine then
+				return true
+			end
+
+			local mine = aura.isFromPlayerOrPlayerPet
+			if isSecretValue(mine) then
+				return nil
+			end
+			if mine == true then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
 function Auras.CurrentEnchants()
 	local result = {}
 	for _, slotInfo in ipairs(L.ENCHANT_SLOTS) do

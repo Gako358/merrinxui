@@ -241,6 +241,40 @@ function unblockRender(widget)
 	end
 end
 
+-- Holds the render until the mouse is released so a render doesn't hide the
+-- clicked button or close a just-opened dropdown while the button is down.
+-- Waits one extra frame past release so an already-scheduled C_Timer.After(0)
+-- render (e.g. from a blur commit) fires while still held, queuing itself as
+-- pendingRenderAfterBlock instead of running and closing a dropdown opened
+-- by this same click's OnClick.
+local renderHold = CreateFrame("Frame")
+renderHold:Hide()
+renderHold:SetScript("OnUpdate", function(self)
+	if IsMouseButtonDown("LeftButton") then
+		self.released = nil
+		return
+	end
+	if not self.released then
+		self.released = true
+		return
+	end
+	self:Hide()
+	self.released = nil
+	if dropdownOverlay and dropdownOverlay:IsShown() then
+		renderBlockers[self] = nil
+	else
+		unblockRender(self)
+	end
+end)
+
+local function holdRenderWhileMouseDown()
+	if IsMouseButtonDown("LeftButton") then
+		blockRender(renderHold)
+		renderHold.released = nil
+		renderHold:Show()
+	end
+end
+
 local function clearRenderBlocks()
 	if focusedEdit then
 		local edit = focusedEdit
@@ -548,6 +582,11 @@ local function createInputRow()
 	end)
 	edit:SetScript("OnEditFocusLost", function(self)
 		if not row.committing then
+			local text = self:GetText()
+			if row.onSubmit and text ~= (row.originalText or "") then
+				holdRenderWhileMouseDown()
+				row.onSubmit(text)
+			end
 			self:SetText(row.originalText or "")
 		end
 		row.committing = false
@@ -955,6 +994,9 @@ local function configureExecute(row, path, controlWidth)
 	end
 
 	row.onExecute = function()
+		if focusedEdit then
+			focusedEdit:ClearFocus()
+		end
 		withConfirm(path, nil, function()
 			local okFunc, err = pcall(L.Value, root, path, "func", appName)
 			if okFunc then
